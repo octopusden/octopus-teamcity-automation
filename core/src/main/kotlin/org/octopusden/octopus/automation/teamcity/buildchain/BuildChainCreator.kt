@@ -87,7 +87,7 @@ class BuildChainCreator(
                 ),
             ).also(onProjectCreated)
         val buildWorkingDirectory = component.vcsSettings.buildWorkingDirectory?.takeIf { it.isNotBlank() }
-        val placedRoots = placement.createAll(project.id, registryRoots)
+        val placedRoots = placement.createAll(project.id, registryRoots, request.branchSpec ?: config.defaultBranchSpec)
         val attachOrder = placement.attachOrder(registryRoots, buildWorkingDirectory)
         log.info(
             "Attach order for '{}': {}",

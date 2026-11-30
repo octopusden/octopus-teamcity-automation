@@ -74,7 +74,8 @@ class BuildChainCreatorTest {
         createChecklist: Boolean = true,
         createRcForce: Boolean = false,
         projectId: String? = null,
-    ) = BuildChainRequest(PARENT_PROJECT, componentName, "1.0", createChecklist, createRcForce, projectId)
+        branchSpec: String? = null,
+    ) = BuildChainRequest(PARENT_PROJECT, componentName, "1.0", createChecklist, createRcForce, projectId, branchSpec)
 
     private fun TeamcityClassicClient.templateOf(buildTypeId: String?) =
         getBuildType(requireNotNull(buildTypeId))
@@ -258,6 +259,35 @@ class BuildChainCreatorTest {
             val result = creator(client).create(request(componentName))
             Assertions.assertEquals(template, client.templateOf(result.compileBuildTypeId), componentName)
         }
+    }
+
+    /** One chain per case, the parent project reset in between because sibling project names are unique. */
+    @ParameterizedTest
+    @MethodSource("servers")
+    fun setsTheBranchSpecOnTheVcsRoot(server: Server) {
+        val client = teamcityClient(server)
+        val everyBranch = BuildChainConfig(defaultBranchSpec = "+:refs/heads/*")
+        val branches = mutableSetOf<String>()
+
+        listOf(
+            Triple(BuildChainConfig(), null, "+:<default>"),
+            Triple(everyBranch, null, "+:refs/heads/*"),
+            Triple(everyBranch, "+:refs/heads/release/*", "+:refs/heads/release/*"),
+        ).forEach { (config, branchSpec, expected) ->
+            resetParentProject(client, server)
+
+            val result = creator(client, config).create(request("ee-component", branchSpec = branchSpec))
+
+            val vcsRootId = client
+                .getBuildTypeVcsRootEntries(result.compileBuildTypeId)
+                .entries
+                .single()
+                .vcsRoot.id
+            Assertions.assertEquals(expected, client.getVcsRootProperty(vcsRootId, "teamcity:branchSpec"), expected)
+            branches += client.getVcsRootProperty(vcsRootId, "branch")
+        }
+
+        Assertions.assertEquals(1, branches.size, branches.toString())
     }
 
     @ParameterizedTest

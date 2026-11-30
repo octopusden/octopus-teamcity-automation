@@ -10,6 +10,8 @@ data class BuildChainRequest(
     val createRcForce: Boolean = false,
     /** The id of the component's project; TeamCity generates one when null. */
     val projectId: String? = null,
+    /** The branch spec of every VCS root; [BuildChainConfig.defaultBranchSpec] when null. */
+    val branchSpec: String? = null,
 ) {
     init {
         requireTrimmed("parentProjectId", parentProjectId)

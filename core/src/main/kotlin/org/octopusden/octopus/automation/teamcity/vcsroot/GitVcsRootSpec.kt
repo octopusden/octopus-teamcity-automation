@@ -21,6 +21,7 @@ import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityPropert
  * check out, because they serve different jobs. Unifying them would change what one of the commands creates.
  */
 internal enum class GitVcsRootSpec(
+    val defaultBranchSpec: String,
     private val specific: List<Pair<String, String>>,
 ) {
     /**
@@ -28,8 +29,8 @@ internal enum class GitVcsRootSpec(
      * which was set deliberately (#50), and the release tags it pushes are attributed to `tcagent`.
      */
     BUILD_CHAIN(
+        "+:<default>",
         listOf(
-            BRANCH_SPEC to "+:<default>",
             USER_FOR_TAGS to "tcagent",
         ),
     ),
@@ -40,8 +41,8 @@ internal enum class GitVcsRootSpec(
      * always created (#43): submodules ignored, untracked files cleaned when the branch changes.
      */
     REPLACEMENT(
+        "+:refs/heads/*",
         listOf(
-            BRANCH_SPEC to "+:refs/heads/*",
             USERNAME_STYLE to "USERID",
             SUBMODULE_CHECKOUT to "IGNORE",
             AGENT_CLEAN_FILES_POLICY to "ALL_UNTRACKED",
@@ -53,6 +54,7 @@ internal enum class GitVcsRootSpec(
     fun properties(
         url: String,
         branch: String,
+        branchSpec: String = defaultBranchSpec,
     ) = TeamcityProperties(
         (
             listOf(
@@ -61,6 +63,7 @@ internal enum class GitVcsRootSpec(
                 AUTH_METHOD to "PRIVATE_KEY_DEFAULT",
                 USERNAME to "git",
                 IGNORE_KNOWN_HOSTS to "true",
+                BRANCH_SPEC to branchSpec,
             ) + specific
         ).map { (name, value) -> TeamcityProperty(name, value) },
     )

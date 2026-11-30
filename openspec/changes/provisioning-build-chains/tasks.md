@@ -13,7 +13,7 @@ integration tests and `ft` cases are added in the same group and run on TeamCity
 
 ## 3. `core`: branch spec
 
-- [ ] 3.1 `BuildChainConfig.defaultBranchSpec` (`+:<default>`) and `BuildChainRequest.branchSpec`, set on
+- [x] 3.1 `BuildChainConfig.defaultBranchSpec` (`+:<default>`) and `BuildChainRequest.branchSpec`, set on
       every created VCS root. Unit test of the VCS root properties, integration test
 
 ## 4. `core`: extra stages

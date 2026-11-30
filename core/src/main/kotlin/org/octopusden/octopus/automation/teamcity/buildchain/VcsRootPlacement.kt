@@ -135,6 +135,7 @@ internal class VcsRootPlacement(
     fun createAll(
         projectId: String,
         roots: List<VersionControlSystemRootDTO>,
+        branchSpec: String,
     ): Map<Int, PlacedRoot> =
         roots.withIndex().associate { (index, rootData) ->
             val position = index + 1
@@ -147,7 +148,7 @@ internal class VcsRootPlacement(
                         name = vcsRootName,
                         vcsName = GitVcsProperty.VCS_NAME,
                         projectLocator = projectId,
-                        GitVcsRootSpec.BUILD_CHAIN.properties(rootData.vcsPath, defaultBranch),
+                        GitVcsRootSpec.BUILD_CHAIN.properties(rootData.vcsPath, defaultBranch, branchSpec),
                     ),
                 )
                 // Unreachable once validate() has run; kept as a safety net for direct callers.
