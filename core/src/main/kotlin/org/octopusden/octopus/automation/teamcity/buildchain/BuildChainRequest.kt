@@ -8,6 +8,8 @@ data class BuildChainRequest(
     val createChecklist: Boolean = true,
     /** Creates the RC configuration even for a component that is not explicitly and externally distributed. */
     val createRcForce: Boolean = false,
+    /** The id of the component's project; TeamCity generates one when null. */
+    val projectId: String? = null,
 ) {
     init {
         requireTrimmed("parentProjectId", parentProjectId)

@@ -8,7 +8,7 @@ integration tests and `ft` cases are added in the same group and run on TeamCity
 
 ## 2. `core`: fixed project id
 
-- [ ] 2.1 `BuildChainRequest.projectId`, passed as `id` to the create-project call; TeamCity generates it
+- [x] 2.1 `BuildChainRequest.projectId`, passed as `id` to the create-project call; TeamCity generates it
       when null. Integration test
 
 ## 3. `core`: branch spec

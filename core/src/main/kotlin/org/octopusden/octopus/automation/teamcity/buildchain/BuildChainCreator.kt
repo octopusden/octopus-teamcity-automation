@@ -80,7 +80,11 @@ class BuildChainCreator(
 
         val project = client
             .createProject(
-                TeamcityCreateProject(name = componentName, parentProject = TeamcityLinkProject(id = parentProject.id)),
+                TeamcityCreateProject(
+                    id = request.projectId,
+                    name = componentName,
+                    parentProject = TeamcityLinkProject(id = parentProject.id),
+                ),
             ).also(onProjectCreated)
         val buildWorkingDirectory = component.vcsSettings.buildWorkingDirectory?.takeIf { it.isNotBlank() }
         val placedRoots = placement.createAll(project.id, registryRoots)

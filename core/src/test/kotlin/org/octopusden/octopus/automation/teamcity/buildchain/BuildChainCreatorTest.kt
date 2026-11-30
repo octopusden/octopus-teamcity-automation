@@ -73,7 +73,8 @@ class BuildChainCreatorTest {
         componentName: String,
         createChecklist: Boolean = true,
         createRcForce: Boolean = false,
-    ) = BuildChainRequest(PARENT_PROJECT, componentName, "1.0", createChecklist, createRcForce)
+        projectId: String? = null,
+    ) = BuildChainRequest(PARENT_PROJECT, componentName, "1.0", createChecklist, createRcForce, projectId)
 
     private fun TeamcityClassicClient.templateOf(buildTypeId: String?) =
         getBuildType(requireNotNull(buildTypeId))
@@ -87,6 +88,18 @@ class BuildChainCreatorTest {
             .snapshotDependencies
             .single()
             .sourceBuildType.id
+
+    @ParameterizedTest
+    @MethodSource("servers")
+    fun usesTheGivenProjectId(server: Server) {
+        val client = teamcityClient(server)
+        resetParentProject(client, server)
+
+        val result = creator(client).create(request("ee-component", projectId = "C_abc_1_2"))
+
+        Assertions.assertEquals("C_abc_1_2", result.projectId)
+        Assertions.assertEquals("ee-component", client.getProject("C_abc_1_2").name)
+    }
 
     @ParameterizedTest
     @MethodSource("servers")
