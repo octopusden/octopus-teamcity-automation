@@ -46,6 +46,7 @@ class BuildChainCreator(
      * @throws UnsupportedVcsTypeException a registry VCS root is not Git
      * @throws UnsupportedVcsRootLayoutException the registry VCS roots cannot be placed
      * @throws ExtraStageTemplateNotFoundException a template of an extra stage does not exist
+     * @throws ExtraStageParametersFromMissingRcException an extra stage takes parameters from an RC the component does not get
      */
     @JvmOverloads
     fun create(
@@ -80,6 +81,10 @@ class BuildChainCreator(
             else -> throw UnsupportedBuildSystemException(component.buildSystem)
         }
 
+        val createRc = (component.distribution?.explicit == true && component.distribution?.external == true) || request.createRcForce
+        request.extraStages.firstOrNull { BuildChainRequest.RC in it.parametersFrom }?.let { stage ->
+            if (!createRc) throw ExtraStageParametersFromMissingRcException(stage.name)
+        }
         request.extraStages.mapNotNull { it.template }.forEach { template ->
             try {
                 client.getBuildType(template)
@@ -126,7 +131,6 @@ class BuildChainCreator(
         component.buildParameters?.javaVersion?.takeIf { it != defaultJDKVersion }?.let { projectJDKVersion ->
             setBuildTypeParameter(compileConfig.id, config.jdkVersionParameter, projectJDKVersion)
         }
-        val createRc = (component.distribution?.explicit == true && component.distribution?.external == true) || request.createRcForce
         val extraStages = request.extraStages.associateBy { it.name }
         val extraStageConfigIds = mutableListOf<String>()
         var rcConfigId: String? = null
@@ -182,6 +186,14 @@ class BuildChainCreator(
                     }
                     applyBuildWorkingDirectory(stageConfig.id, buildWorkingDirectory)
                     addSnapshotDependency(stageConfig, previousConfig, DependencyFailureAction.CANCEL)
+                    stage.parametersFrom.forEach { (source, names) ->
+                        val sourceId = when (source) {
+                            BuildChainRequest.COMPILE -> compileConfig.id
+                            BuildChainRequest.RC -> checkNotNull(rcConfigId)
+                            else -> releaseConfig.id
+                        }
+                        names.forEach { setBuildTypeParameter(stageConfig.id, it, "%dep.$sourceId.$it%") }
+                    }
                     previousConfig = stageConfig
                     extraStageConfigIds.add(stageConfig.id)
                 }

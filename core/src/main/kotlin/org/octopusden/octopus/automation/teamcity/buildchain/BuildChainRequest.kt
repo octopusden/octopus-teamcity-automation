@@ -35,6 +35,16 @@ data class BuildChainRequest(
             }
             require(order.indexOf(RC) < order.indexOf(RELEASE)) { "stageOrder has $RELEASE before $RC" }
         }
+        extraStages.forEach { stage ->
+            stage.parametersFrom.keys.forEach { source ->
+                require(source in listOf(COMPILE, RC, RELEASE)) {
+                    "extra stage '${stage.name}' takes parameters from $source, not $COMPILE, $RC or $RELEASE"
+                }
+                require(stageLine.indexOf(source) < stageLine.indexOf(stage.name)) {
+                    "extra stage '${stage.name}' takes parameters from $source, which is not before it"
+                }
+            }
+        }
     }
 
     // The component name becomes the TeamCity project name, so surrounding whitespace would end up in it.
@@ -55,11 +65,14 @@ data class BuildChainRequest(
 
 /**
  * A build configuration in the line between Compile and the end. Without a [template] it is empty.
+ * [parametersFrom] maps an earlier stage ([BuildChainRequest.COMPILE], [BuildChainRequest.RC] or
+ * [BuildChainRequest.RELEASE]) to parameter names; each name is set on this stage to that stage's value.
  */
 data class ExtraStage(
     val name: String,
     val template: String? = null,
     val checkout: StageCheckout = StageCheckout.NONE,
+    val parametersFrom: Map<String, List<String>> = emptyMap(),
 )
 
 /** [COMPILE] attaches Compile's VCS roots to the stage. */

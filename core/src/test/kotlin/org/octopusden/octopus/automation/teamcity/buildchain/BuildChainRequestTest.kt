@@ -51,6 +51,30 @@ class BuildChainRequestTest {
         }
     }
 
+    @Test
+    fun rejectsInvalidParametersFrom() {
+        val order = listOf("COMPILE", "QA", "RC", "RELEASE", "PROD")
+        Assertions.assertEquals(2, requestWith(order, "QA", "COMPILE").extraStages.size)
+        Assertions.assertEquals(2, requestWith(order, "PROD", "RELEASE").extraStages.size)
+        listOf("QA" to "OTHER", "QA" to "RELEASE", "QA" to "PROD", "QA" to "QA").forEach { (stage, source) ->
+            Assertions.assertThrows(IllegalArgumentException::class.java, { requestWith(order, stage, source) }, "$stage from $source")
+        }
+    }
+
+    private fun requestWith(
+        order: List<String>,
+        stage: String,
+        source: String,
+    ) = BuildChainRequest(
+        "Parent",
+        "component",
+        "1.0",
+        extraStages = listOf("QA", "PROD").map {
+            ExtraStage(it, parametersFrom = if (it == stage) mapOf(source to listOf("BUILD_VERSION")) else emptyMap())
+        },
+        stageOrder = order,
+    )
+
     private fun request(
         stageNames: List<String>,
         stageOrder: List<String>? = null,

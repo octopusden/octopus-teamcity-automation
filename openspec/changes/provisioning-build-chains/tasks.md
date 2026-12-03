@@ -30,7 +30,7 @@ integration tests and `ft` cases are added in the same group and run on TeamCity
 
 ## 5. `core`: parameters from earlier stages
 
-- [ ] 5.1 `parametersFrom` (`COMPILE`, `RC`, `RELEASE` → names) set as `%dep.<stage id>.<name>%`; source must
+- [x] 5.1 `parametersFrom` (`COMPILE`, `RC`, `RELEASE` → names) set as `%dep.<stage id>.<name>%`; source must
       be earlier in the line and exist for this component. Unit and integration tests
 
 ## 6. Service: chain identity and fixed id
