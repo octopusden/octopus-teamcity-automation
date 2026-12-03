@@ -19,6 +19,7 @@ import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityPropert
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityProperty
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcitySnapshotDependency
 import org.octopusden.octopus.infrastructure.teamcity.client.getBuildSteps
+import org.octopusden.octopus.infrastructure.teamcity.client.getBuildType
 import org.octopusden.octopus.infrastructure.teamcity.client.getProject
 import org.slf4j.LoggerFactory
 
@@ -44,6 +45,7 @@ class BuildChainCreator(
      * @throws UnsupportedBuildSystemException the component's build system has no compile template
      * @throws UnsupportedVcsTypeException a registry VCS root is not Git
      * @throws UnsupportedVcsRootLayoutException the registry VCS roots cannot be placed
+     * @throws ExtraStageTemplateNotFoundException a template of an extra stage does not exist
      */
     @JvmOverloads
     fun create(
@@ -76,6 +78,14 @@ class BuildChainCreator(
             BuildSystem.PROVIDED -> config.gradleCompileTemplate
             BuildSystem.IN_CONTAINER -> config.gradleCompileTemplate
             else -> throw UnsupportedBuildSystemException(component.buildSystem)
+        }
+
+        request.extraStages.mapNotNull { it.template }.forEach { template ->
+            try {
+                client.getBuildType(template)
+            } catch (e: FeignException.NotFound) {
+                throw ExtraStageTemplateNotFoundException(template)
+            }
         }
 
         val project = client
@@ -116,56 +126,67 @@ class BuildChainCreator(
         component.buildParameters?.javaVersion?.takeIf { it != defaultJDKVersion }?.let { projectJDKVersion ->
             setBuildTypeParameter(compileConfig.id, config.jdkVersionParameter, projectJDKVersion)
         }
+        val createRc = (component.distribution?.explicit == true && component.distribution?.external == true) || request.createRcForce
+        val extraStages = request.extraStages.associateBy { it.name }
+        val extraStageConfigIds = mutableListOf<String>()
         var rcConfigId: String? = null
         var checklistConfigId: String? = null
-        val releaseConfig =
-            if ((component.distribution?.explicit == true && component.distribution?.external == true) || request.createRcForce) {
-                val rcConfig = createBuildConf(
-                    config.rcTemplate,
-                    "[${++counter}.0] Release Candidate [Manual]",
-                    project.id,
-                )
-                rcConfigId = rcConfig.id
-                applyBuildWorkingDirectory(rcConfig.id, buildWorkingDirectory)
-
-                if (request.createChecklist) {
-                    val checklistConfig = createBuildConf(
-                        config.checklistTemplate,
-                        "[${++counter}.0] Release Checklist Validation [MANUAL]",
+        lateinit var releaseConfig: TeamcityBuildType
+        var previousConfig = compileConfig
+        for (stageName in request.stageLine.drop(1)) {
+            when (stageName) {
+                // RC is skipped for a component without one; its place in the line is then just skipped
+                BuildChainRequest.RC -> if (createRc) {
+                    val rcConfig = createBuildConf(
+                        config.rcTemplate,
+                        "[${++counter}.0] Release Candidate [Manual]",
                         project.id,
                     )
-                    checklistConfigId = checklistConfig.id
-                    applyBuildWorkingDirectory(checklistConfig.id, buildWorkingDirectory)
-                    addSnapshotDependency(checklistConfig, rcConfig, DependencyFailureAction.CANCEL)
-                    setBuildTypeParameter(
-                        checklistConfig.id,
-                        "BUILD_VERSION",
-                        "%dep.${compileConfig.id}.BUILD_VERSION%",
-                    )
+                    rcConfigId = rcConfig.id
+                    addSnapshotDependency(rcConfig, previousConfig, DependencyFailureAction.CANCEL)
+                    setBuildTypeParameter(rcConfig.id, "BUILD_VERSION", "%dep.${compileConfig.id}.BUILD_VERSION%")
+                    applyBuildWorkingDirectory(rcConfig.id, buildWorkingDirectory)
+
+                    if (request.createChecklist) {
+                        val checklistConfig = createBuildConf(
+                            config.checklistTemplate,
+                            "[${++counter}.0] Release Checklist Validation [MANUAL]",
+                            project.id,
+                        )
+                        checklistConfigId = checklistConfig.id
+                        applyBuildWorkingDirectory(checklistConfig.id, buildWorkingDirectory)
+                        addSnapshotDependency(checklistConfig, rcConfig, DependencyFailureAction.CANCEL)
+                        setBuildTypeParameter(
+                            checklistConfig.id,
+                            "BUILD_VERSION",
+                            "%dep.${compileConfig.id}.BUILD_VERSION%",
+                        )
+                    }
+                    previousConfig = rcConfig
                 }
-
-                val releaseConfig = createBuildConf(
-                    config.releaseTemplate,
-                    "[${++counter}.0] Release [Manual]",
-                    project.id,
-                )
-                applyBuildWorkingDirectory(releaseConfig.id, buildWorkingDirectory)
-
-                addSnapshotDependency(rcConfig, compileConfig, DependencyFailureAction.CANCEL)
-                addSnapshotDependency(releaseConfig, rcConfig, DependencyFailureAction.CANCEL)
-
-                setBuildTypeParameter(rcConfig.id, "BUILD_VERSION", "%dep.${compileConfig.id}.BUILD_VERSION%")
-                releaseConfig
-            } else {
-                val releaseConfig = createBuildConf(
-                    config.releaseTemplate,
-                    "[${++counter}.0] Release [Manual]",
-                    project.id,
-                )
-                applyBuildWorkingDirectory(releaseConfig.id, buildWorkingDirectory)
-                addSnapshotDependency(releaseConfig, compileConfig, DependencyFailureAction.CANCEL)
-                releaseConfig
+                BuildChainRequest.RELEASE -> {
+                    releaseConfig = createBuildConf(
+                        config.releaseTemplate,
+                        "[${++counter}.0] Release [Manual]",
+                        project.id,
+                    )
+                    applyBuildWorkingDirectory(releaseConfig.id, buildWorkingDirectory)
+                    addSnapshotDependency(releaseConfig, previousConfig, DependencyFailureAction.CANCEL)
+                    previousConfig = releaseConfig
+                }
+                else -> {
+                    val stage = extraStages.getValue(stageName)
+                    val stageConfig = createBuildConf(stage.template, "[${++counter}.0] ${stage.name}", project.id)
+                    if (stage.checkout == StageCheckout.COMPILE) {
+                        placement.attach(stageConfig.id, attachOrder, placedRoots)
+                    }
+                    applyBuildWorkingDirectory(stageConfig.id, buildWorkingDirectory)
+                    addSnapshotDependency(stageConfig, previousConfig, DependencyFailureAction.CANCEL)
+                    previousConfig = stageConfig
+                    extraStageConfigIds.add(stageConfig.id)
+                }
             }
+        }
         disableBuildStep(releaseConfig.id, "IncrementTeamCityBuildConfigurationParameter")
         setBuildTypeParameter(releaseConfig.id, "BUILD_VERSION", "%dep.${compileConfig.id}.BUILD_VERSION%")
         setBuildTypeParameter(releaseConfig.id, "BASE_CONFIGURATION_ID", compileConfig.id)
@@ -184,6 +205,7 @@ class BuildChainCreator(
             rcBuildTypeId = rcConfigId,
             checklistBuildTypeId = checklistConfigId,
             releaseBuildTypeId = releaseConfig.id,
+            extraStageBuildTypeIds = extraStageConfigIds,
         )
     }
 
@@ -220,12 +242,12 @@ class BuildChainCreator(
     }
 
     private fun createBuildConf(
-        templateId: String,
+        templateId: String?,
         name: String,
         projectId: String,
     ) = client.createBuildType(
         TeamcityCreateBuildType(
-            template = TeamcityLinkBuildType(id = templateId),
+            template = templateId?.let { TeamcityLinkBuildType(id = it) },
             name = name,
             project = TeamcityLinkProject(id = projectId),
         ),

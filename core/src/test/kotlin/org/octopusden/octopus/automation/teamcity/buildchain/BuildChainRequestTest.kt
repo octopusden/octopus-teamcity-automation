@@ -24,4 +24,35 @@ class BuildChainRequestTest {
     fun acceptsTrimmedValues() {
         Assertions.assertEquals("component", BuildChainRequest("Parent", "component", "1.0").componentName)
     }
+
+    @Test
+    fun rejectsInvalidStageNames() {
+        Assertions.assertEquals(2, request(listOf("QA", "UAT")).extraStages.size)
+        listOf(listOf(" "), listOf("UAT "), listOf("UAT", "QA", "UAT"), listOf("RC")).forEach { names ->
+            Assertions.assertThrows(IllegalArgumentException::class.java) { request(names) }
+        }
+    }
+
+    @Test
+    fun rejectsInvalidStageOrder() {
+        val names = listOf("QA", "UAT")
+        val reordered = listOf("COMPILE", "UAT", "QA", "RC", "RELEASE")
+        Assertions.assertEquals(reordered, request(names, reordered).stageLine)
+        Assertions.assertEquals(listOf("COMPILE", "QA", "UAT", "RC", "RELEASE"), request(names).stageLine)
+        listOf(
+            listOf("QA", "COMPILE", "UAT", "RC", "RELEASE"),
+            listOf("COMPILE", "QA", "UAT", "RELEASE", "RC"),
+            listOf("COMPILE", "QA", "RC", "RELEASE"),
+            listOf("COMPILE", "QA", "UAT", "RC"),
+            listOf("COMPILE", "QA", "UAT", "OTHER", "RC", "RELEASE"),
+            listOf("COMPILE", "QA", "UAT", "UAT", "RC", "RELEASE"),
+        ).forEach { order ->
+            Assertions.assertThrows(IllegalArgumentException::class.java, { request(names, order) }, order.toString())
+        }
+    }
+
+    private fun request(
+        stageNames: List<String>,
+        stageOrder: List<String>? = null,
+    ) = BuildChainRequest("Parent", "component", "1.0", extraStages = stageNames.map { ExtraStage(it) }, stageOrder = stageOrder)
 }

@@ -75,7 +75,19 @@ class BuildChainCreatorTest {
         createRcForce: Boolean = false,
         projectId: String? = null,
         branchSpec: String? = null,
-    ) = BuildChainRequest(PARENT_PROJECT, componentName, "1.0", createChecklist, createRcForce, projectId, branchSpec)
+        extraStages: List<ExtraStage> = emptyList(),
+        stageOrder: List<String>? = null,
+    ) = BuildChainRequest(
+        PARENT_PROJECT,
+        componentName,
+        "1.0",
+        createChecklist,
+        createRcForce,
+        projectId,
+        branchSpec,
+        extraStages,
+        stageOrder,
+    )
 
     private fun TeamcityClassicClient.templateOf(buildTypeId: String?) =
         getBuildType(requireNotNull(buildTypeId))
@@ -361,6 +373,149 @@ class BuildChainCreatorTest {
         assertNoProject(client, "${PARENT_PROJECT}_TwoVcsRootComponent")
     }
 
+    @ParameterizedTest
+    @MethodSource("servers")
+    fun insertsExtraStagesBetweenCompileAndRc(server: Server) {
+        val client = teamcityClient(server)
+        resetParentProject(client, server)
+        createStageTemplate(client)
+
+        val result = creator(client).create(
+            request(
+                "ee-component",
+                extraStages = listOf(
+                    ExtraStage("Deploy to QA [Manual]", STAGE_TEMPLATE, StageCheckout.COMPILE),
+                    ExtraStage("UAT"),
+                ),
+            ),
+        )
+
+        val projectId = result.projectId
+        Assertions.assertEquals(listOf("${projectId}_20DeployToQaManual", "${projectId}_30Uat"), result.extraStageBuildTypeIds)
+        val (qa, uat) = result.extraStageBuildTypeIds
+        Assertions.assertEquals("${projectId}_40ReleaseCandidateManual", result.rcBuildTypeId)
+        Assertions.assertEquals("${projectId}_50ReleaseChecklistValidationManual", result.checklistBuildTypeId)
+        Assertions.assertEquals("${projectId}_60ReleaseManual", result.releaseBuildTypeId)
+        Assertions.assertEquals(result.compileBuildTypeId, client.dependencyOf(qa))
+        Assertions.assertEquals(qa, client.dependencyOf(uat))
+        Assertions.assertEquals(uat, client.dependencyOf(result.rcBuildTypeId))
+        Assertions.assertEquals(result.rcBuildTypeId, client.dependencyOf(result.checklistBuildTypeId))
+        Assertions.assertEquals(result.rcBuildTypeId, client.dependencyOf(result.releaseBuildTypeId))
+        Assertions.assertEquals(STAGE_TEMPLATE, client.templateOf(qa))
+        Assertions.assertNull(
+            client
+                .getBuildType(uat)
+                .templates
+                ?.buildTypes
+                ?.singleOrNull(),
+        )
+        Assertions.assertEquals(
+            client.getBuildTypeVcsRootEntries(result.compileBuildTypeId).entries.map { it.vcsRoot.id to it.checkoutRules },
+            client.getBuildTypeVcsRootEntries(qa).entries.map { it.vcsRoot.id to it.checkoutRules },
+        )
+        Assertions.assertEquals(0, client.getBuildTypeVcsRootEntries(uat).entries.size)
+    }
+
+    @ParameterizedTest
+    @MethodSource("servers")
+    fun placesExtraStagesBeforeRcWhenOrdered(server: Server) {
+        val client = teamcityClient(server)
+        resetParentProject(client, server)
+
+        val result = creator(client).create(
+            request(
+                "ee-component",
+                extraStages = listOf(ExtraStage("Deploy to QA [Manual]"), ExtraStage("UAT")),
+                stageOrder = listOf("COMPILE", "Deploy to QA [Manual]", "UAT", "RC", "RELEASE"),
+            ),
+        )
+
+        val projectId = result.projectId
+        Assertions.assertEquals(listOf("${projectId}_20DeployToQaManual", "${projectId}_30Uat"), result.extraStageBuildTypeIds)
+        Assertions.assertEquals("${projectId}_40ReleaseCandidateManual", result.rcBuildTypeId)
+        Assertions.assertEquals("${projectId}_50ReleaseChecklistValidationManual", result.checklistBuildTypeId)
+        Assertions.assertEquals("${projectId}_60ReleaseManual", result.releaseBuildTypeId)
+        Assertions.assertEquals(result.extraStageBuildTypeIds[1], client.dependencyOf(result.rcBuildTypeId))
+        Assertions.assertEquals(result.rcBuildTypeId, client.dependencyOf(result.checklistBuildTypeId))
+        Assertions.assertEquals(result.rcBuildTypeId, client.dependencyOf(result.releaseBuildTypeId))
+    }
+
+    @ParameterizedTest
+    @MethodSource("servers")
+    fun placesExtraStagesBetweenRcAndReleaseAndAfterRelease(server: Server) {
+        val client = teamcityClient(server)
+        resetParentProject(client, server)
+
+        val result = creator(client).create(
+            request(
+                "ee-component",
+                extraStages = listOf(ExtraStage("Deploy to Staging [Manual]"), ExtraStage("Deploy to Production [Manual]")),
+                stageOrder = listOf("COMPILE", "RC", "Deploy to Staging [Manual]", "RELEASE", "Deploy to Production [Manual]"),
+            ),
+        )
+
+        val (staging, production) = result.extraStageBuildTypeIds
+        Assertions.assertEquals(result.compileBuildTypeId, client.dependencyOf(result.rcBuildTypeId))
+        Assertions.assertEquals(result.rcBuildTypeId, client.dependencyOf(result.checklistBuildTypeId))
+        Assertions.assertEquals(result.rcBuildTypeId, client.dependencyOf(staging))
+        Assertions.assertEquals(staging, client.dependencyOf(result.releaseBuildTypeId))
+        Assertions.assertEquals(result.releaseBuildTypeId, client.dependencyOf(production))
+    }
+
+    @ParameterizedTest
+    @MethodSource("servers")
+    fun skipsRcInOrderWhenNoRc(server: Server) {
+        val client = teamcityClient(server)
+        resetParentProject(client, server)
+
+        val result = creator(client).create(
+            request(
+                "ie-component",
+                extraStages = listOf(ExtraStage("UAT")),
+                stageOrder = listOf("COMPILE", "UAT", "RC", "RELEASE"),
+            ),
+        )
+
+        val uat = result.extraStageBuildTypeIds.single()
+        Assertions.assertNull(result.rcBuildTypeId)
+        Assertions.assertEquals(result.compileBuildTypeId, client.dependencyOf(uat))
+        Assertions.assertEquals(uat, client.dependencyOf(result.releaseBuildTypeId))
+    }
+
+    @ParameterizedTest
+    @MethodSource("servers")
+    fun releaseDependsOnLastExtraStageWithoutRc(server: Server) {
+        val client = teamcityClient(server)
+        resetParentProject(client, server)
+
+        val result = creator(client).create(request("ie-component", extraStages = listOf(ExtraStage("UAT"))))
+
+        val uat = result.extraStageBuildTypeIds.single()
+        Assertions.assertNull(result.rcBuildTypeId)
+        Assertions.assertEquals(result.compileBuildTypeId, client.dependencyOf(uat))
+        Assertions.assertEquals(uat, client.dependencyOf(result.releaseBuildTypeId))
+    }
+
+    @ParameterizedTest
+    @MethodSource("servers")
+    fun rejectsMissingExtraStageTemplateBeforeCreatingAnything(server: Server) {
+        val client = teamcityClient(server)
+        resetParentProject(client, server)
+
+        val e = Assertions.assertThrows(ExtraStageTemplateNotFoundException::class.java) {
+            creator(client).create(request("ee-component", extraStages = listOf(ExtraStage("QA", "NoSuchTemplate"))))
+        }
+
+        Assertions.assertTrue(e.message!!.contains("NoSuchTemplate"), e.message)
+        assertNoProject(client, "${PARENT_PROJECT}_EeComponent")
+    }
+
+    private fun createStageTemplate(client: TeamcityClassicClient) {
+        client.createBuildType(
+            TeamcityCreateBuildType(STAGE_TEMPLATE, STAGE_TEMPLATE, project = TeamcityLinkProject(PARENT_PROJECT), templateFlag = true),
+        )
+    }
+
     private fun assertNoProject(
         client: TeamcityClassicClient,
         projectId: String,
@@ -542,6 +697,7 @@ class BuildChainCreatorTest {
         const val PARENT_PROJECT = "TestTeamcityAutomation"
         const val TEAMCITY_USER = "admin"
         const val TEAMCITY_PASSWORD = "admin"
+        const val STAGE_TEMPLATE = "StageTemplate"
         const val TEST_USER = "testuser"
         const val TEST_USER_2 = "testuser2"
 

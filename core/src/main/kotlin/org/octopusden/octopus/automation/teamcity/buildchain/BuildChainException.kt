@@ -21,3 +21,8 @@ class UnsupportedVcsTypeException(
 class UnsupportedVcsRootLayoutException(
     message: String,
 ) : BuildChainException(message)
+
+/** A template of an extra stage does not exist in TeamCity. */
+class ExtraStageTemplateNotFoundException(
+    val template: String,
+) : BuildChainException("Template '$template' of an extra stage does not exist in TeamCity")
