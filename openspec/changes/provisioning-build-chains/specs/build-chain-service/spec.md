@@ -47,7 +47,8 @@ SHALL run before CRS or TeamCity is called. Health endpoints SHALL stay open.
 
 ### Requirement: A chain has a fixed project id
 
-A create request SHALL carry `componentId` (a UUID) and `provisioningConfiguration` (`id`, `version`).
+A create request SHALL carry `componentId` (a UUID) and `provisioningConfiguration`, an opaque string
+that is not blank and has no whitespace.
 The project SHALL be created with the id
 `C_<componentId without hyphens>_<minorVersion with "." replaced by "_">` and the component's name. A
 `minorVersion` with any character other than a letter, digit or `.` SHALL be rejected with `400`.
@@ -65,7 +66,7 @@ The project SHALL be created with the id
 ### Requirement: The project records who it was created for and whether it is finished
 
 Right after the project is created, before anything else, the service SHALL write the marker
-`octopus-provisioning:v1 componentId=<uuid> minorVersion=<line> parentProjectId=<id> provisioningConfiguration=<id>@<version> state=incomplete`
+`octopus-provisioning:v1 componentId=<uuid> minorVersion=<line> parentProjectId=<id> provisioningConfiguration=<value> state=incomplete`
 into the project description, and as the last action of the create SHALL rewrite it with
 `state=complete`.
 
@@ -128,7 +129,9 @@ older chains found, with their parents.
 
 ### Requirement: The request can shape the chain
 
-A create request SHALL accept optional `extraStages` and `branchSpec` and pass them to `core`. Without
+A create request SHALL accept optional `extraStages`, `stageOrder` and `branchSpec` and pass them to
+`core`. Before anything is created, a malformed stage list or order SHALL be answered `400`, and a
+missing template or a missing RC for `parametersFrom` SHALL be answered `422`. Without
 `branchSpec`, the service SHALL use `build-chains.default-branch-spec`, or the code default when that is
 not set. The response SHALL include `extraStageBuildTypeIds`.
 

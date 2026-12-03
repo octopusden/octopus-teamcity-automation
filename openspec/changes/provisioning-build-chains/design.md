@@ -36,7 +36,7 @@ chain at an id nothing else uses.
 ### 2. Marker in the project description
 
 ```
-octopus-provisioning:v1 componentId=<uuid> minorVersion=<line> parentProjectId=<id> provisioningConfiguration=<id>@<version> state=incomplete
+octopus-provisioning:v1 componentId=<uuid> minorVersion=<line> parentProjectId=<id> provisioningConfiguration=<value> state=incomplete
 ```
 
 - Written from `BuildChainCreator`'s existing `onProjectCreated` callback, before anything else is
@@ -45,6 +45,9 @@ octopus-provisioning:v1 componentId=<uuid> minorVersion=<line> parentProjectId=<
 - Rewritten with `state=complete` as the last action of the create.
 - No marker, an unreadable one, or `state=incomplete` all mean incomplete.
 - Set through a new teamcity-client call (`PUT /app/rest/projects/id:<id>/description`).
+- `provisioningConfiguration` is an opaque string from the caller, for example `solution@3`. The service
+  only stores it and returns it; the provisioning service compares it with its catalogue. It may not be
+  blank or contain whitespace, so the marker stays one parseable line.
 
 ### 3. Create only when nothing is there; the caller judges what it finds
 
@@ -71,7 +74,7 @@ A failure halfway still answers `502 PARTIALLY_CREATED`; the project stays `inco
 ```json
 { "projectId": "C_..._1_2", "state": "ABSENT | INCOMPLETE | COMPLETE",
   "parentProjectId": "...", "marker": { "componentId": "...", "minorVersion": "...",
-  "parentProjectId": "...", "provisioningConfiguration": { "id": "solution", "version": 3 } },
+  "parentProjectId": "...", "provisioningConfiguration": "solution@3" },
   "olderChains": [ { "projectId": "...", "parentProjectId": "..." } ] }
 ```
 
@@ -95,23 +98,68 @@ build-chains:
   CRS or TeamCity is called.
 - `ft` configures a fixed public key instead of Keycloak and signs its own tokens.
 
-### 6. Extra stages, built in `core`
+### 6. Extra stages anywhere in one straight line, built in `core`
+
+This extends ADR-026 decision 2, which inserts stages only between Compile and the next stage. The ADR
+is not changed; this design is the reference for the extension.
 
 ```json
+"stageOrder": ["COMPILE", "Deploy to QA [Manual]", "UAT", "RC", "RELEASE", "Deploy to Production [Manual]"],
 "extraStages": [
   { "name": "Deploy to QA [Manual]", "template": "<id>", "checkout": "COMPILE",
-    "parametersFromCompile": ["DISTRIBUTION_ARTIFACTS_COORDINATES", "BUILD_VERSION"] },
-  { "name": "UAT" }
+    "parametersFrom": { "COMPILE": ["DISTRIBUTION_ARTIFACTS_COORDINATES", "BUILD_VERSION"] } },
+  { "name": "UAT" },
+  { "name": "Deploy to Production [Manual]", "template": "<id>",
+    "parametersFrom": { "RELEASE": ["BUILD_VERSION"] } }
 ]
 ```
 
-- Created after Compile, numbered with the rest (`[2.0] Deploy to QA [Manual]`, `[3.0] UAT`, ...), each
-  depending on the one before (the first on Compile). RC, or Release when there is no RC, depends on the
-  last stage.
-- No `template`: an empty build configuration. `checkout` is `NONE` (default) or `COMPILE` (Compile's VCS
-  roots, rules and order). Each `parametersFromCompile` name is set to `%dep.<compile id>.<name>%`.
-- Checked before anything is created: names not blank and unique; every template exists. A missing
-  template would otherwise fail halfway.
+```
+Compile → Deploy to QA → UAT → RC → Release → Deploy to Production
+                               └→ Checklist
+```
+
+- **`stageOrder` is the whole line.** `COMPILE`, `RC` and `RELEASE` are the built-in stages; every other
+  entry names an extra stage. Each entry depends on the entry before it. Checklist is not in the line:
+  it still branches off RC, and nothing depends on it.
+- **Without `stageOrder`** the extra stages go right after Compile in list order (ADR-026's shape), so
+  a caller that only needs that sends no order.
+- **No RC for this component:** `RC` is skipped, and the entries after it follow the entry before it.
+  The provisioning catalogue is ours, so a kind of component that never gets an RC simply does not put
+  stages around it.
+- **Stages are created in line order** and numbered with the rest, so the numbers read top-down. RC is
+  followed by Checklist in the numbering, as today.
+- **`parametersFrom`** maps a built-in stage (`COMPILE`, `RC` or `RELEASE`) to parameter names; each is set
+  on the stage as `%dep.<that stage's id>.<name>%`. The source must come earlier in the line, so it is
+  upstream through the snapshot dependencies, and must exist for this component (asking for `RC` values
+  when there is no RC is an error).
+- **No `template`:** an empty build configuration. **`checkout`** is `NONE` (default) or `COMPILE` (Compile's
+  VCS roots, rules and order).
+- **Stages after Release run only by hand, and only on a successful Release.** No triggers are created.
+  Their snapshot dependency uses today's settings: cancelled when Release fails, and it takes only
+  successful Release builds. Accepted gap: when no successful Release exists for the same revisions,
+  running such a stage starts a Release. Closing it needs an artifact dependency on Release's last
+  successful build instead, which teamcity-client cannot create yet (noted with group 7).
+- **Checked before anything is created.** The shape is checked by `BuildChainRequest` itself, like its
+  other fields (`IllegalArgumentException`, which the service answers `400`):
+  - extra stage names not blank, trimmed, unique, and not `COMPILE`, `RC` or `RELEASE`;
+  - `stageOrder` has `COMPILE` first, `RC` and `RELEASE` once each with `RC` before `RELEASE`, and every
+    extra stage exactly once, nothing else;
+  - every `parametersFrom` source is earlier in the line.
+
+  What needs TeamCity or the component is checked by the creator (`BuildChainException`, answered `422`):
+  - a `parametersFrom` source of `RC` exists for this component;
+  - every template exists in TeamCity.
+- **Release's direct dependency** becomes the last entry before it, which can be an extra stage. Release
+  reads its values from Compile, which stays upstream; the Release template is checked for anything it
+  reads from its direct dependency.
+
+Alternatives considered:
+- An anchor per stage (`after: COMPILE | RC | RELEASE`), with list order inside a gap. Smaller, but the
+  line is spread over the stages; the whole line in one list was preferred.
+- `after: <any stage name>`. Same chains as list order, plus name resolution and cycle checks.
+- `dependsOn` per stage (a graph with branches). This is the "chain language" ADR-026 warns about; the
+  chain stays one straight line for now.
 
 ### 7. Branch spec
 

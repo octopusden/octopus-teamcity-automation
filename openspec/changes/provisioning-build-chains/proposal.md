@@ -23,7 +23,7 @@ decision 5). Today it cannot:
   stays open.
 - **Allow-lists** of parent projects and of extra-stage templates, per environment.
 - **BREAKING: the request identifies the chain.** New required fields `componentId` (CRS UUID) and
-  `provisioningConfiguration` (`id`, `version`). The project id is built from `componentId` and
+  `provisioningConfiguration` (an opaque string such as `solution@3`, stored and returned). The project id is built from `componentId` and
   `minorVersion`, so one component and version line always land on one id.
 - **Marker and completion flag** in the project description: who the chain was created for, and
   `state=complete` written last.
@@ -31,7 +31,9 @@ decision 5). Today it cannot:
   `COMPONENT_NAME` and `PROJECT_VERSION`, is a `409` naming it. Nothing is repaired, moved or deleted.
 - **New state read** by component id and version line: absent, incomplete or complete, with the parent
   and the marker, and any older chain.
-- **`extraStages`**: an optional list of stages inserted between Compile and the next stage.
+- **`extraStages` and `stageOrder`**: optional stages placed anywhere in the chain's straight line,
+  including after Release, with parameters taken from Compile, RC or Release. This extends ADR-026
+  decision 2 (stages only after Compile); the ADR is not changed.
 - **Branch spec**: a deployment default in `BuildChainConfig` (code default stays `+:<default>`), with a
   request override.
 - Release line 3.0.
@@ -50,7 +52,7 @@ decision 5). Today it cannot:
 
 ## Impact
 
-- **`core`:** `BuildChainRequest` gains `projectId`, `extraStages`, `branchSpec`; `BuildChainConfig`
+- **`core`:** `BuildChainRequest` gains `projectId`, `branchSpec`, `extraStages`, `stageOrder`; `BuildChainConfig`
   gains `defaultBranchSpec`; `BuildChainResult` gains `extraStageBuildTypeIds`. Callers using none of
   them get today's chain. The CLI is unchanged.
 - **`common` / `client`:** new request fields, state DTO, `reason` on `ErrorResponse`, bearer token.

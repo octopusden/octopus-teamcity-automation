@@ -21,42 +21,85 @@ that id; otherwise TeamCity SHALL generate it as before.
 - **WHEN** the request has no `projectId`
 - **THEN** TeamCity generates the project id, as today
 
-### Requirement: Extra stages are inserted between Compile and the next stage
+### Requirement: Extra stages are placed in one straight line
 
-`BuildChainRequest` SHALL accept an ordered `extraStages` list: each with a `name`, and optionally a
-`template`, `checkout` (`COMPILE` or `NONE`, default `NONE`) and `parametersFromCompile`. They SHALL be
-created in order between Compile and the next stage, and `BuildChainResult.extraStageBuildTypeIds`
-SHALL list their ids.
+`BuildChainRequest` SHALL accept `extraStages` (each with a `name`, and optionally a `template`, `checkout`
+and `parametersFrom`) and an optional `stageOrder` listing `COMPILE`, `RC`, `RELEASE` and every extra stage.
+Each entry SHALL depend on the entry before it; without `stageOrder` the stages SHALL follow Compile in
+list order. `BuildChainResult.extraStageBuildTypeIds` SHALL list their ids in line order.
 
-#### Scenario: Two stages with RC
+#### Scenario: Stages before RC
 
-- **WHEN** the component gets an RC and the request lists `Deploy to QA [Manual]` with a template and
-  `checkout: COMPILE`, then `UAT`
+- **WHEN** the component gets an RC and `stageOrder` is `COMPILE`, `Deploy to QA [Manual]`, `UAT`, `RC`, `RELEASE`
 - **THEN** the chain is `[1.0] Compile & UT [AUTO]` → `[2.0] Deploy to QA [Manual]` → `[3.0] UAT` →
   `[4.0] Release Candidate [Manual]` → `[6.0] Release [Manual]`, with `[5.0] Release Checklist Validation [MANUAL]`
   depending on RC as before
-- **AND** `UAT` has no template and no VCS roots
 
-#### Scenario: Stages without RC
+#### Scenario: Stages between RC and Release, and after Release
 
-- **WHEN** the component gets no RC and the request lists one stage
-- **THEN** Release depends on that stage, and the stage on Compile
+- **WHEN** `stageOrder` is `COMPILE`, `RC`, `Deploy to Staging [Manual]`, `RELEASE`, `Deploy to Production [Manual]`
+- **THEN** Deploy to Staging depends on RC, Release on Deploy to Staging, Deploy to Production on Release,
+  and Checklist on RC
+
+#### Scenario: No RC for this component
+
+- **WHEN** the component gets no RC and `stageOrder` is `COMPILE`, `UAT`, `RC`, `RELEASE`
+- **THEN** UAT depends on Compile and Release on UAT
+
+#### Scenario: No order given
+
+- **WHEN** the request lists stages and no `stageOrder`
+- **THEN** the stages follow Compile in list order, before RC or Release
 
 #### Scenario: No stages
 
-- **WHEN** `extraStages` is absent or empty
+- **WHEN** `extraStages` and `stageOrder` are absent
 - **THEN** the chain is exactly the chain created before this change
 
-#### Scenario: Checkout and parameters from Compile
+#### Scenario: Stages after Release run only by hand
 
-- **WHEN** a stage has `checkout: COMPILE` and lists `BUILD_VERSION` in `parametersFromCompile`
+- **WHEN** a stage comes after `RELEASE`
+- **THEN** it has no triggers, and its dependency on Release is cancelled when Release fails and takes only
+  successful Release builds
+
+#### Scenario: Checkout and parameters from earlier stages
+
+- **WHEN** a stage after Release has `checkout: COMPILE` and `parametersFrom` `{ RELEASE: [BUILD_VERSION] }`
 - **THEN** it has Compile's VCS roots in the same order with the same checkout rules, and `BUILD_VERSION`
-  set to `%dep.<Compile id>.BUILD_VERSION%`
+  set to `%dep.<Release id>.BUILD_VERSION%`
 
-#### Scenario: Invalid stages
+#### Scenario: Empty stage
 
-- **WHEN** a stage name is blank or repeated, or a stage's template does not exist in TeamCity
-- **THEN** the creator fails before creating any TeamCity object
+- **WHEN** a stage has no template
+- **THEN** it is a build configuration with no template and, without `checkout: COMPILE`, no VCS roots
+
+### Requirement: Extra stages are checked before anything is created
+
+The creator SHALL fail before creating any TeamCity object when an extra stage name is blank, untrimmed,
+repeated or one of `COMPILE`, `RC`, `RELEASE`; when `stageOrder` does not start with `COMPILE`, does not
+list `RC` and `RELEASE` once each with `RC` first, or does not list every extra stage exactly once and
+nothing else; when a `parametersFrom` source is not earlier in the line or does not exist for this
+component; or when a stage's template does not exist in TeamCity.
+
+#### Scenario: Unknown template
+
+- **WHEN** a stage names a template TeamCity does not have
+- **THEN** the creator fails naming the template, and no TeamCity object is created
+
+#### Scenario: Parameters from a later stage
+
+- **WHEN** a stage before RC asks for parameters from `RELEASE`
+- **THEN** the creator fails naming the stage, and no TeamCity object is created
+
+#### Scenario: Parameters from a missing RC
+
+- **WHEN** the component gets no RC and a stage asks for parameters from `RC`
+- **THEN** the creator fails naming the stage, and no TeamCity object is created
+
+#### Scenario: Order and stages disagree
+
+- **WHEN** `stageOrder` misses an extra stage, lists an unknown name, or puts `RELEASE` before `RC`
+- **THEN** the creator fails, and no TeamCity object is created
 
 ### Requirement: The branch spec of the chain's VCS roots is configurable
 

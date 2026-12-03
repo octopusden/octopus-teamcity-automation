@@ -16,60 +16,76 @@ integration tests and `ft` cases are added in the same group and run on TeamCity
 - [x] 3.1 `BuildChainConfig.defaultBranchSpec` (`+:<default>`) and `BuildChainRequest.branchSpec`, set on
       every created VCS root. Unit test of the VCS root properties, integration test
 
-## 4. `core`: extra stages
+## 4. `core`: extra stages in one straight line
 
-- [ ] 4.1 `ExtraStage` on `BuildChainRequest` (names checked), stages built after Compile with
-      dependencies, checkout and `%dep.%` parameters, `BuildChainResult.extraStageBuildTypeIds`
-- [ ] 4.2 Missing stage template fails before anything is created. Unit and integration tests
+- [x] 4.1 `ExtraStage` (`name`, `template`, `checkout`) and `stageOrder` on `BuildChainRequest`; the line
+      built in order (RC skipped when not created), each entry depending on the one before, Checklist on
+      RC; `BuildChainResult.extraStageBuildTypeIds`
+- [x] 4.2 Checks before anything is created: names, `stageOrder` shape, templates exist. Unit and
+      integration tests: stages before RC, between RC and Release, after Release, no RC, no order given
+- [x] 4.3 Check the Release template for values it reads from its direct dependency (now possibly an
+      extra stage); note the result here. Result: `CDRelease` has no `%dep.%` reference in its
+      parameters or steps, and no dependencies or triggers of its own; `BUILD_VERSION` and
+      `BASE_CONFIGURATION_ID` come from Compile through the parameters the creator sets. Nothing to change
 
-## 5. Service: chain identity and fixed id
+## 5. `core`: parameters from earlier stages
 
-- [ ] 5.1 Request: required `componentId` and `provisioningConfiguration`; `.release-line` 3.0
-- [ ] 5.2 Server builds the fixed project id and rejects a `minorVersion` that cannot map one-to-one;
+- [ ] 5.1 `parametersFrom` (`COMPILE`, `RC`, `RELEASE` → names) set as `%dep.<stage id>.<name>%`; source must
+      be earlier in the line and exist for this component. Unit and integration tests
+
+## 6. Service: chain identity and fixed id
+
+- [ ] 6.1 Request: required `componentId` and `provisioningConfiguration` (opaque string, not blank, no
+      whitespace); `.release-line` 3.0
+- [ ] 6.2 Server builds the fixed project id and rejects a `minorVersion` that cannot map one-to-one;
       existing tests and `ft` pass the new fields
 
-## 6. Service: branch spec and extra stages
+## 7. Service: branch spec and extra stages
 
-- [ ] 6.1 Request `branchSpec` and `extraStages`, `build-chains.default-branch-spec`, passed to `core`;
-      `BuildChainDTO.extraStageBuildTypeIds`. `ft` case for extra stages
+- [ ] 7.1 Request `branchSpec`, `extraStages` and `stageOrder`, `build-chains.default-branch-spec`, passed
+      to `core`; malformed stages `400`, missing template or RC `422`; `BuildChainDTO.extraStageBuildTypeIds`. `ft` case
 
-## 7. teamcity-client (other repository)
+## 8. teamcity-client (other repository)
 
-- [ ] 7.1 Project `description` field and a call to set it; release, then bump the version here
+- [ ] 8.1 Project `description` field and a call to set it; release, then bump the version here.
+      Alternative if the release would hold us up: make that one call from the service itself
+- [ ] 8.2 Later, optional: artifact dependencies, so stages after Release can depend on Release's last
+      successful build and never start a Release (design decision 6)
 
-## 8. Service: marker
+## 9. Service: marker
 
-- [ ] 8.1 Marker written from `onProjectCreated`, rewritten with `state=complete` last; parser. `ft` checks
+- [ ] 9.1 Marker written from `onProjectCreated`, rewritten with `state=complete` last; parser. `ft` checks
       the description
 
-## 9. Service: create only when nothing is there
+## 10. Service: create only when nothing is there
 
-- [ ] 9.1 `ConflictReason` on `ErrorResponse` and `AlreadyExistsException`, through the client decoder
-- [ ] 9.2 Project at the fixed id → `409 FIXED_ID_TAKEN`; older-chain search → `409 OLDER_CHAIN`. `ft`
+- [ ] 10.1 `ConflictReason` on `ErrorResponse` and `AlreadyExistsException`, through the client decoder
+- [ ] 10.2 Project at the fixed id → `409 FIXED_ID_TAKEN`; older-chain search → `409 OLDER_CHAIN`. `ft`
       cases: retry, older chain
 
-## 10. Service: state read
+## 11. Service: state read
 
-- [ ] 10.1 `BuildChainStateDTO`, `GET /rest/api/1/build-chains/{componentId}/{minorVersion}`, client
+- [ ] 11.1 `BuildChainStateDTO`, `GET /rest/api/1/build-chains/{componentId}/{minorVersion}`, client
       method. `ft` cases: complete, incomplete, other parent, older chain
 
-## 11. Service: authentication
+## 12. Service: authentication
 
-- [ ] 11.1 Resource server with CRS's security library, `CREATE_BUILD_CHAINS`, health open; `401`/`403`
-- [ ] 11.2 Client sends a bearer token (log level `BASIC`); `ft` signs its own tokens
+- [ ] 12.1 Resource server with CRS's security library, `CREATE_BUILD_CHAINS`, health open; `401`/`403`
+- [ ] 12.2 Client sends a bearer token (log level `BASIC`); `ft` signs its own tokens
 
-## 12. Service: allow-lists
+## 13. Service: allow-lists
 
-- [ ] 12.1 `allowed-parent-projects` and `allowed-templates`, checked before CRS or TeamCity. `ft` cases
+- [ ] 13.1 `allowed-parent-projects` and `allowed-templates`, checked before CRS or TeamCity. `ft` cases
 
-## 13. Docs
+## 14. Docs
 
-- [ ] 13.1 README and `application-dev.yml`: authentication, new fields, state read, `409` reasons, settings
+- [ ] 14.1 README and `application-dev.yml`: authentication, new fields, state read, `409` reasons, settings
 
-## 14. Outside this repo
+## 15. Outside this repo
 
-- [ ] 14.1 service-config: issuer, role mapping, allow-lists (empty), default branch spec per environment
-- [ ] 14.2 Keycloak: role for the provisioning service's account
-- [ ] 14.3 ADR-025 (octopus-components-registry-service#562): marker written right after the create call,
+- [ ] 15.1 service-config: issuer, role mapping, allow-lists (empty), default branch spec per environment
+- [ ] 15.2 Keycloak: role for the provisioning service's account
+- [ ] 15.3 ADR-025 (octopus-components-registry-service#562): marker written right after the create call,
       the automation service builds the fixed id, the provisioning service judges a found project from the
       state read
+- [ ] 15.4 Provisioning catalogue: `stageOrder` and `parametersFrom` in `buildChain`, passed through as they are
