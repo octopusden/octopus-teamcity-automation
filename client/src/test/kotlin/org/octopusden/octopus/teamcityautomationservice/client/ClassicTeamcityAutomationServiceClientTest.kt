@@ -23,6 +23,7 @@ import org.octopusden.octopus.teamcityautomationservice.client.common.exception.
 import org.octopusden.octopus.teamcityautomationservice.client.impl.ClassicTeamcityAutomationServiceClient
 import org.octopusden.octopus.teamcityautomationservice.client.impl.TeamcityAutomationServiceClientParametersProvider
 import java.net.InetSocketAddress
+import java.util.UUID
 
 /** Runs the client against an in-process stub of the service. */
 class ClassicTeamcityAutomationServiceClientTest {
@@ -137,7 +138,8 @@ class ClassicTeamcityAutomationServiceClientTest {
     }
 
     companion object {
-        private val REQUEST = CreateBuildChainRequest("Parent", "component", "1.0")
+        private val COMPONENT_ID = UUID.fromString("0b9c6c1e-3f4a-4d2b-8e57-6a1d2c3b4e5f")
+        private val REQUEST = CreateBuildChainRequest("Parent", "component", "1.0", COMPONENT_ID, "test@1")
 
         @JvmStatic
         fun errors(): List<Arguments> =

@@ -81,12 +81,26 @@ class BuildChainServiceImpl(
         return result.toDTO()
     }
 
-    private fun CreateBuildChainRequest.toBuildChainRequest() =
-        try {
-            BuildChainRequest(parentProjectId, component, minorVersion, createChecklist, createRcForce)
+    private fun CreateBuildChainRequest.toBuildChainRequest(): BuildChainRequest {
+        // Another character could make two minor versions map to one id.
+        if (!MINOR_VERSION.matches(minorVersion)) {
+            throw ValidationException("minorVersion: must contain only letters, digits and '.'")
+        }
+        return try {
+            BuildChainRequest(
+                parentProjectId,
+                component,
+                minorVersion,
+                createChecklist,
+                createRcForce,
+                projectId = fixedProjectId(),
+            )
         } catch (e: IllegalArgumentException) {
             throw ValidationException(e.message.orEmpty(), e)
         }
+    }
+
+    private fun CreateBuildChainRequest.fixedProjectId() = "C_${componentId.toString().replace("-", "")}_${minorVersion.replace(".", "_")}"
 
     private fun getParentProject(call: Call): TeamcityProject =
         try {
@@ -192,6 +206,7 @@ class BuildChainServiceImpl(
         private val log = LoggerFactory.getLogger(BuildChainServiceImpl::class.java)
         private const val TEAMCITY = "TeamCity"
         private const val COMPONENTS_REGISTRY = "Components Registry"
+        private val MINOR_VERSION = Regex("[A-Za-z0-9.]+")
 
         private fun baseUrlOf(
             url: String,

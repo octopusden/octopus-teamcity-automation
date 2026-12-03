@@ -35,9 +35,9 @@ integration tests and `ft` cases are added in the same group and run on TeamCity
 
 ## 6. Service: chain identity and fixed id
 
-- [ ] 6.1 Request: required `componentId` and `provisioningConfiguration` (opaque string, not blank, no
+- [x] 6.1 Request: required `componentId` and `provisioningConfiguration` (opaque string, not blank, no
       whitespace); `.release-line` 3.0
-- [ ] 6.2 Server builds the fixed project id and rejects a `minorVersion` that cannot map one-to-one;
+- [x] 6.2 Server builds the fixed project id and rejects a `minorVersion` that cannot map one-to-one;
       existing tests and `ft` pass the new fields
 
 ## 7. Service: branch spec and extra stages

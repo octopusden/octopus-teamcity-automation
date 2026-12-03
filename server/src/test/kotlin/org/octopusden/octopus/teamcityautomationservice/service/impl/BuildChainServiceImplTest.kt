@@ -11,6 +11,8 @@ import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
@@ -19,6 +21,7 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainCreator
 import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainRequest
@@ -63,7 +66,7 @@ class BuildChainServiceImplTest {
             dto,
         )
         verify(creator).create(
-            eq(BuildChainRequest(PARENT, COMPONENT, "1.0", createChecklist = false, createRcForce = true)),
+            eq(BuildChainRequest(PARENT, COMPONENT, "1.0", createChecklist = false, createRcForce = true, projectId = FIXED_PROJECT_ID)),
             eq(parent()),
             any(),
         )
@@ -87,6 +90,15 @@ class BuildChainServiceImplTest {
 
         assertEquals("componentName has leading or trailing whitespace: 'component '", e.message)
         verify(teamcityClient, never()).getProject(any<ProjectLocator>())
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["1_2", "1-2", "1 2", "1.0/", "1.é"])
+    fun rejectsMinorVersionThatCannotMapOneToOneBeforeCallingAnything(minorVersion: String) {
+        val e = assertThrows<ValidationException> { service.createBuildChain(REQUEST.copy(minorVersion = minorVersion)) }
+
+        assertEquals("minorVersion: must contain only letters, digits and '.'", e.message)
+        verifyNoInteractions(teamcityClient, creator)
     }
 
     @Test
@@ -287,6 +299,8 @@ class BuildChainServiceImplTest {
         private const val PARENT = "Parent"
         private const val COMPONENT = "component"
         private const val PROJECT_ID = "Parent_Component"
+        private val COMPONENT_ID = UUID.fromString("0b9c6c1e-3f4a-4d2b-8e57-6a1d2c3b4e5f")
+        private const val FIXED_PROJECT_ID = "C_0b9c6c1e3f4a4d2b8e576a1d2c3b4e5f_1_0"
 
         private const val USERNAME = "service-account"
 
@@ -299,6 +313,8 @@ class BuildChainServiceImplTest {
             parentProjectId = PARENT,
             component = COMPONENT,
             minorVersion = "1.0",
+            componentId = COMPONENT_ID,
+            provisioningConfiguration = "test@1",
             createChecklist = false,
             createRcForce = true,
         )

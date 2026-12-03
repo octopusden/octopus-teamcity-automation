@@ -36,6 +36,7 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.util.Base64
+import java.util.UUID
 
 /**
  * Calls the deployed service through its client against TeamCity 2022/2026 and the Components
@@ -52,9 +53,16 @@ class BuildChainFuncTest {
         parentProjectId = parentProjectId,
         component = component,
         minorVersion = "1.0",
+        componentId = componentIdOf(component),
+        provisioningConfiguration = "test@1",
         createChecklist = createChecklist,
         createRcForce = createRcForce,
     )
+
+    /** One component id per component name: the project id is fixed by it, so two requests must not share one. */
+    private fun componentIdOf(component: String) = UUID.nameUUIDFromBytes(component.toByteArray())
+
+    private fun projectIdOf(component: String) = "C_${componentIdOf(component).toString().replace("-", "")}_1_0"
 
     @ParameterizedTest
     @MethodSource("servers")
@@ -63,7 +71,8 @@ class BuildChainFuncTest {
 
         val chain = server.service.createBuildChain(request("ee-component"))
 
-        val projectId = "${PARENT_PROJECT}_EeComponent"
+        val projectId = projectIdOf("ee-component")
+        Assertions.assertEquals("C_${componentIdOf("ee-component").toString().replace("-", "")}_1_0", chain.projectId)
         Assertions.assertEquals(
             BuildChainDTO(
                 projectId = projectId,
@@ -107,7 +116,7 @@ class BuildChainFuncTest {
         val chain = server.service.createBuildChain(request("ee-component", createChecklist = false))
 
         Assertions.assertNull(chain.checklistBuildTypeId)
-        Assertions.assertEquals("${PARENT_PROJECT}_EeComponent_30ReleaseManual", chain.releaseBuildTypeId)
+        Assertions.assertEquals("${projectIdOf("ee-component")}_30ReleaseManual", chain.releaseBuildTypeId)
         Assertions.assertEquals(
             3,
             server.client
@@ -145,7 +154,7 @@ class BuildChainFuncTest {
 
         val chain = server.service.createBuildChain(request("ie-component", createChecklist = false, createRcForce = true))
 
-        Assertions.assertEquals("${PARENT_PROJECT}_IeComponent_20ReleaseCandidateManual", chain.rcBuildTypeId)
+        Assertions.assertEquals("${projectIdOf("ie-component")}_20ReleaseCandidateManual", chain.rcBuildTypeId)
         Assertions.assertNull(chain.checklistBuildTypeId)
         Assertions.assertEquals(chain.rcBuildTypeId, server.dependencyOf(chain.releaseBuildTypeId))
     }
@@ -171,7 +180,7 @@ class BuildChainFuncTest {
 
         val chain = server.service.createBuildChain(request("nonexistent-user-component"))
 
-        Assertions.assertEquals("${PARENT_PROJECT}_NonexistentUserComponent", chain.projectId)
+        Assertions.assertEquals(projectIdOf("nonexistent-user-component"), chain.projectId)
     }
 
     @ParameterizedTest
@@ -234,7 +243,7 @@ class BuildChainFuncTest {
         }
 
         Assertions.assertTrue(e.message!!.startsWith("Unsupported build system: "), e.message)
-        server.assertNoProject("${PARENT_PROJECT}_NotSupportedComponent")
+        server.assertNoProject(projectIdOf("not-supported-component"))
     }
 
     /** two-vcs-root-component has two roots without a Checkout Directory. */
@@ -248,7 +257,7 @@ class BuildChainFuncTest {
         }
 
         Assertions.assertTrue(e.message!!.contains("more than one VCS root has no Checkout Directory"), e.message)
-        server.assertNoProject("${PARENT_PROJECT}_TwoVcsRootComponent")
+        server.assertNoProject(projectIdOf("two-vcs-root-component"))
     }
 
     /** The service instance with a wrong password: TeamCity's 401 is the service's problem, not the caller's. */
@@ -263,7 +272,7 @@ class BuildChainFuncTest {
 
         Assertions.assertEquals("The service's TeamCity account was rejected by TeamCity", e.message)
         Assertions.assertFalse(e.message!!.contains(WRONG_PASSWORD))
-        server.assertNoProject("${PARENT_PROJECT}_EeComponent")
+        server.assertNoProject(projectIdOf("ee-component"))
     }
 
     @ParameterizedTest
@@ -274,7 +283,7 @@ class BuildChainFuncTest {
         Assertions.assertThrows(NotFoundException::class.java) {
             server.service.createBuildChain(request("unknown-component"))
         }
-        server.assertNoProject("${PARENT_PROJECT}_UnknownComponent")
+        server.assertNoProject(projectIdOf("unknown-component"))
     }
 
     @ParameterizedTest
@@ -300,7 +309,7 @@ class BuildChainFuncTest {
             server.service.createBuildChain(request("ee-component"))
         }
 
-        val projectId = "${PARENT_PROJECT}_EeComponent"
+        val projectId = projectIdOf("ee-component")
         Assertions.assertEquals(projectId, e.projectId)
         Assertions.assertEquals(
             server.client

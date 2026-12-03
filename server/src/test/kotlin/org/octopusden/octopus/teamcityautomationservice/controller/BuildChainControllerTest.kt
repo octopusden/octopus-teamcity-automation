@@ -63,7 +63,7 @@ class BuildChainControllerTest {
             jsonPath("$.releaseBuildTypeId") { value("P_C_40") }
         }
         verify(buildChainService).createBuildChain(
-            CreateBuildChainRequest("Parent", "component", "1.0"),
+            CreateBuildChainRequest("Parent", "component", "1.0", COMPONENT_ID, "test@1"),
         )
     }
 
@@ -82,7 +82,7 @@ class BuildChainControllerTest {
             post(body).andExpect {
                 status { isBadRequest() }
                 jsonPath("$.errorCode") { value("VALIDATION") }
-                jsonPath("$.errorMessage") { value(message) }
+                jsonPath("$.errorMessage") { value(containsString(message)) }
                 content { string(not(containsString(PASSWORD))) }
                 content { string(not(containsString("registry:4567"))) }
                 content { string(not(containsString("teamcity:8111"))) }
@@ -133,6 +133,22 @@ class BuildChainControllerTest {
             jsonPath("$.errorCode") { value("VALIDATION") }
             jsonPath("$.errorMessage") { value("minorVersion: missing or of the wrong type") }
         }
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidIdentityBodies")
+    fun rejectsInvalidIdentityNamingOnlyTheField(
+        body: String,
+        message: String,
+        value: String,
+    ) {
+        post(body).andExpect {
+            status { isBadRequest() }
+            jsonPath("$.errorCode") { value("VALIDATION") }
+            jsonPath("$.errorMessage") { value(containsString(message)) }
+            content { string(not(containsString(value))) }
+        }
+        verify(buildChainService, never()).createBuildChain(any())
     }
 
     @Test
@@ -233,11 +249,14 @@ class BuildChainControllerTest {
     companion object {
         // Generated per run: no credential, not even a dummy one, is written in the sources.
         private val PASSWORD = UUID.randomUUID().toString()
+        private val COMPONENT_ID = UUID.fromString("0b9c6c1e-3f4a-4d2b-8e57-6a1d2c3b4e5f")
         private val VALID_BODY =
             """
             {
               "parentProjectId": "Parent",
               "component": "component",
+              "componentId": "$COMPONENT_ID",
+              "provisioningConfiguration": "test@1",
               "minorVersion": "1.0"
             }
             """.trimIndent()
@@ -265,6 +284,30 @@ class BuildChainControllerTest {
                 ),
                 Arguments.of("componentsRegistryUrl", withField("\"componentsRegistryUrl\": null"), REGISTRY_MESSAGE),
             )
+
+        @JvmStatic
+        fun invalidIdentityBodies(): List<Arguments> {
+            val componentId = "\"componentId\": \"$COMPONENT_ID\""
+            val configuration = "\"provisioningConfiguration\": \"test@1\""
+            return listOf(
+                Arguments.of(VALID_BODY.replace("$componentId,", ""), "componentId: missing or of the wrong type", "$COMPONENT_ID"),
+                Arguments.of(
+                    VALID_BODY.replace(componentId, "\"componentId\": \"not-a-uuid-secret\""),
+                    "componentId: missing or of the wrong type",
+                    "not-a-uuid-secret",
+                ),
+                Arguments.of(
+                    VALID_BODY.replace(configuration, "\"provisioningConfiguration\": \" \""),
+                    "provisioningConfiguration: must not be blank",
+                    "\" \"",
+                ),
+                Arguments.of(
+                    VALID_BODY.replace(configuration, "\"provisioningConfiguration\": \"has space@1\""),
+                    "provisioningConfiguration: must not contain whitespace",
+                    "has space",
+                ),
+            )
+        }
 
         @JvmStatic
         fun serviceExceptions(): List<Arguments> =
