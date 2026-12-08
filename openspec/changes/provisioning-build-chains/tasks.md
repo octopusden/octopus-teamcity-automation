@@ -42,7 +42,7 @@ integration tests and `ft` cases are added in the same group and run on TeamCity
 
 ## 7. Service: branch spec and extra stages
 
-- [ ] 7.1 Request `branchSpec`, `extraStages` and `stageOrder`, `build-chains.default-branch-spec`, passed
+- [x] 7.1 Request `branchSpec`, `extraStages` and `stageOrder`, `build-chains.default-branch-spec`, passed
       to `core`; malformed stages `400`, missing template or RC `422`; `BuildChainDTO.extraStageBuildTypeIds`. `ft` case
 
 ## 8. teamcity-client (other repository)

@@ -1,5 +1,6 @@
 package org.octopusden.octopus.teamcityautomationservice.config
 
+import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainConfig
 import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainCreator
 import org.octopusden.octopus.components.registry.client.ComponentsRegistryServiceClient
 import org.octopusden.octopus.components.registry.client.impl.ClassicComponentsRegistryServiceClient
@@ -36,5 +37,6 @@ class ClientsConfiguration {
     fun buildChainCreator(
         teamcityClient: TeamcityClient,
         componentsRegistryClient: ComponentsRegistryServiceClient,
-    ) = BuildChainCreator(teamcityClient, componentsRegistryClient)
+        properties: BuildChainsProperties,
+    ) = BuildChainCreator(teamcityClient, componentsRegistryClient, BuildChainConfig(defaultBranchSpec = properties.defaultBranchSpec))
 }

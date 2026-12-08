@@ -24,4 +24,10 @@ data class CreateBuildChainRequest(
     val createChecklist: Boolean = true,
     /** Creates the RC configuration even for a component that is not explicitly and externally distributed. */
     val createRcForce: Boolean = false,
+    /** The branch spec of every VCS root; the service's default when null. */
+    val branchSpec: String? = null,
+    /** Build configurations created between Compile and the end, in list order unless [stageOrder] places them. */
+    val extraStages: List<ExtraStageDTO> = emptyList(),
+    /** The whole line: `COMPILE`, `RC`, `RELEASE` and every extra stage name, each once; the default line when null. */
+    val stageOrder: List<String>? = null,
 )

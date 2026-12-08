@@ -23,6 +23,7 @@ import org.octopusden.octopus.teamcityautomationservice.TeamcityServer.Companion
 import org.octopusden.octopus.teamcityautomationservice.TeamcityServer.Companion.TEST_USER_2
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.CreateBuildChainRequest
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.ExtraStageDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.AlreadyExistsException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.NotFoundException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.PartiallyCreatedException
@@ -49,6 +50,8 @@ class BuildChainFuncTest {
         createChecklist: Boolean = true,
         createRcForce: Boolean = false,
         parentProjectId: String = PARENT_PROJECT,
+        extraStages: List<ExtraStageDTO> = emptyList(),
+        stageOrder: List<String>? = null,
     ) = CreateBuildChainRequest(
         parentProjectId = parentProjectId,
         component = component,
@@ -57,6 +60,8 @@ class BuildChainFuncTest {
         provisioningConfiguration = "test@1",
         createChecklist = createChecklist,
         createRcForce = createRcForce,
+        extraStages = extraStages,
+        stageOrder = stageOrder,
     )
 
     /** One component id per component name: the project id is fixed by it, so two requests must not share one. */
@@ -157,6 +162,27 @@ class BuildChainFuncTest {
         Assertions.assertEquals("${projectIdOf("ie-component")}_20ReleaseCandidateManual", chain.rcBuildTypeId)
         Assertions.assertNull(chain.checklistBuildTypeId)
         Assertions.assertEquals(chain.rcBuildTypeId, server.dependencyOf(chain.releaseBuildTypeId))
+    }
+
+    @ParameterizedTest
+    @MethodSource("servers")
+    fun placesExtraStagesInTheRequestedOrder(server: TeamcityServer) {
+        server.resetParentProject()
+
+        val chain = server.service.createBuildChain(
+            request(
+                "ee-component",
+                createChecklist = false,
+                extraStages = listOf(ExtraStageDTO("UAT"), ExtraStageDTO("Deploy to Production")),
+                stageOrder = listOf("COMPILE", "UAT", "RC", "RELEASE", "Deploy to Production"),
+            ),
+        )
+
+        val (uat, deploy) = chain.extraStageBuildTypeIds
+        Assertions.assertEquals(2, chain.extraStageBuildTypeIds.size)
+        Assertions.assertEquals(chain.compileBuildTypeId, server.dependencyOf(uat))
+        Assertions.assertEquals(uat, server.dependencyOf(chain.rcBuildTypeId))
+        Assertions.assertEquals(chain.releaseBuildTypeId, server.dependencyOf(deploy))
     }
 
     /** ee-component: owner `testuser`, release managers `testuser,testuser2` — each granted once. */

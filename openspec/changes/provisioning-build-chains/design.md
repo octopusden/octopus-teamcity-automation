@@ -135,6 +135,10 @@ Compile → Deploy to QA → UAT → RC → Release → Deploy to Production
   when there is no RC is an error).
 - **No `template`:** an empty build configuration. **`checkout`** is `NONE` (default) or `COMPILE` (Compile's
   VCS roots, rules and order).
+- **A stage that needs another repository** (for example a deployment repository) gets it from its
+  template, which brings its own VCS root, or from a build step that clones it. The service creates no
+  roots for stages, and the chain's branch spec applies only to the roots it creates for the component,
+  never to a root a template brings.
 - **Stages after Release run only by hand, and only on a successful Release.** No triggers are created.
   Their snapshot dependency uses today's settings: cancelled when Release fails, and it takes only
   successful Release builds. Accepted gap: when no successful Release exists for the same revisions,

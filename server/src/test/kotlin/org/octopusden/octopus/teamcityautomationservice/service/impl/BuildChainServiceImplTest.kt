@@ -26,6 +26,7 @@ import org.mockito.kotlin.whenever
 import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainCreator
 import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainRequest
 import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainResult
+import org.octopusden.octopus.automation.teamcity.buildchain.ExtraStage
 import org.octopusden.octopus.automation.teamcity.buildchain.UnsupportedBuildSystemException
 import org.octopusden.octopus.automation.teamcity.buildchain.UnsupportedVcsTypeException
 import org.octopusden.octopus.components.registry.core.dto.BuildSystem
@@ -37,6 +38,8 @@ import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityProject
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.locator.ProjectLocator
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.CreateBuildChainRequest
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.ExtraStageDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.StageCheckout
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.AlreadyExistsException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.ForbiddenException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.NotFoundException
@@ -47,6 +50,7 @@ import org.octopusden.octopus.teamcityautomationservice.client.common.exception.
 import org.octopusden.octopus.teamcityautomationservice.config.ComponentsRegistryProperties
 import org.octopusden.octopus.teamcityautomationservice.config.TeamcityProperties
 import java.util.UUID
+import org.octopusden.octopus.automation.teamcity.buildchain.StageCheckout as CoreStageCheckout
 import org.octopusden.octopus.components.registry.core.exceptions.NotFoundException as RegistryNotFoundException
 
 class BuildChainServiceImplTest {
@@ -71,6 +75,57 @@ class BuildChainServiceImplTest {
             any(),
         )
         verify(teamcityClient, times(1)).getProject(any<ProjectLocator>())
+    }
+
+    @Test
+    fun passesTheBranchSpecAndTheStagesAndReturnsTheirIds() {
+        givenParent()
+        whenever(creator.create(any(), any(), any())) doReturn
+            RESULT.copy(extraStageBuildTypeIds = listOf("${PROJECT_ID}_15", "${PROJECT_ID}_50"))
+        val order = listOf("COMPILE", "UAT", "RC", "RELEASE", "Deploy")
+
+        val dto = service.createBuildChain(
+            REQUEST.copy(
+                branchSpec = "+:refs/heads/*",
+                extraStages = listOf(
+                    ExtraStageDTO("UAT", "UatTemplate", StageCheckout.COMPILE, mapOf("COMPILE" to listOf("BUILD_VERSION"))),
+                    ExtraStageDTO("Deploy"),
+                ),
+                stageOrder = order,
+            ),
+        )
+
+        assertEquals(listOf("${PROJECT_ID}_15", "${PROJECT_ID}_50"), dto.extraStageBuildTypeIds)
+        verify(creator).create(
+            eq(
+                BuildChainRequest(
+                    PARENT,
+                    COMPONENT,
+                    "1.0",
+                    createChecklist = false,
+                    createRcForce = true,
+                    projectId = FIXED_PROJECT_ID,
+                    branchSpec = "+:refs/heads/*",
+                    extraStages = listOf(
+                        ExtraStage("UAT", "UatTemplate", CoreStageCheckout.COMPILE, mapOf("COMPILE" to listOf("BUILD_VERSION"))),
+                        ExtraStage("Deploy"),
+                    ),
+                    stageOrder = order,
+                ),
+            ),
+            eq(parent()),
+            any(),
+        )
+    }
+
+    @Test
+    fun rejectsInvalidStageOrderBeforeCallingAnything() {
+        val e = assertThrows<ValidationException> {
+            service.createBuildChain(REQUEST.copy(stageOrder = listOf("COMPILE", "RELEASE", "RC")))
+        }
+
+        assertEquals("stageOrder has RELEASE before RC", e.message)
+        verifyNoInteractions(teamcityClient, creator)
     }
 
     @Test

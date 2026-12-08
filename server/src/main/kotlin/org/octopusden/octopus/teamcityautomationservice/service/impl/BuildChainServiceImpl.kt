@@ -5,6 +5,8 @@ import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainCreator
 import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainException
 import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainRequest
 import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainResult
+import org.octopusden.octopus.automation.teamcity.buildchain.ExtraStage
+import org.octopusden.octopus.automation.teamcity.buildchain.StageCheckout
 import org.octopusden.octopus.infrastructure.teamcity.client.TeamcityClient
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityProject
 import org.octopusden.octopus.infrastructure.teamcity.client.getBuildTypes
@@ -94,6 +96,16 @@ class BuildChainServiceImpl(
                 createChecklist,
                 createRcForce,
                 projectId = fixedProjectId(),
+                branchSpec = branchSpec,
+                extraStages = extraStages.map {
+                    ExtraStage(
+                        it.name,
+                        it.template,
+                        StageCheckout.valueOf(it.checkout.name),
+                        it.parametersFrom,
+                    )
+                },
+                stageOrder = stageOrder,
             )
         } catch (e: IllegalArgumentException) {
             throw ValidationException(e.message.orEmpty(), e)
@@ -178,7 +190,14 @@ class BuildChainServiceImpl(
     }
 
     private fun BuildChainResult.toDTO() =
-        BuildChainDTO(projectId, compileBuildTypeId, rcBuildTypeId, checklistBuildTypeId, releaseBuildTypeId)
+        BuildChainDTO(
+            projectId,
+            compileBuildTypeId,
+            rcBuildTypeId,
+            checklistBuildTypeId,
+            releaseBuildTypeId,
+            extraStageBuildTypeIds,
+        )
 
     /** The servers' base URLs; the more specific one wins when a URL is under both. */
     private class Servers(
