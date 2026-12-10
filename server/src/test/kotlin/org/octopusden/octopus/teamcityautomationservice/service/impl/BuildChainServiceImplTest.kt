@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.NullAndEmptySource
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
@@ -42,9 +43,13 @@ import org.octopusden.octopus.infrastructure.teamcity.client.dto.locator.Project
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.locator.PropertyLocator
 import org.octopusden.octopus.infrastructure.teamcity.client.setProjectDescription
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainMarkerDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainState
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainStateDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.ConflictReason
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.CreateBuildChainRequest
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.ExtraStageDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.OlderChainDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.StageCheckout
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.AlreadyExistsException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.ForbiddenException
@@ -419,6 +424,129 @@ class BuildChainServiceImplTest {
         assertSame(failure, e.cause)
     }
 
+    @Test
+    fun readsAbsentWithoutOlderChains() {
+        givenNothingAtTheFixedId()
+
+        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
+
+        assertEquals(BuildChainStateDTO(FIXED_PROJECT_ID, BuildChainState.ABSENT), state)
+        assertOnlyRead()
+    }
+
+    @Test
+    fun readsAbsentListingEveryOlderChainWithItsParent() {
+        givenNothingAtTheFixedId()
+        givenSearchFinds(
+            olderChain("Old_1", parentProjectId = "Parent_1"),
+            olderChain("Old_2", parentProjectId = "Parent_2"),
+            olderChain("Inherited_Name", nameInherited = true),
+        )
+
+        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
+
+        assertEquals(BuildChainState.ABSENT, state.state)
+        assertEquals(listOf(OlderChainDTO("Old_1", "Parent_1"), OlderChainDTO("Old_2", "Parent_2")), state.olderChains)
+        assertOnlyRead()
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = ["created by hand", "octopus-provisioning:v1 componentId=not-a-uuid", UNREADABLE_MARKER, INCOMPLETE_MARKER])
+    fun readsIncompleteWhenTheDescriptionIsNotACompleteMarker(description: String?) {
+        givenProjectAtTheFixedId(description, PARENT)
+
+        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
+
+        assertEquals(BuildChainState.INCOMPLETE, state.state)
+        assertEquals(PARENT, state.parentProjectId)
+        assertEquals(emptyList<OlderChainDTO>(), state.olderChains)
+        assertOnlyRead()
+    }
+
+    @Test
+    fun readsIncompleteWithTheMarkerOfAnUnfinishedChain() {
+        givenProjectAtTheFixedId(INCOMPLETE_MARKER, PARENT)
+
+        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
+
+        assertEquals(BuildChainMarkerDTO(COMPONENT_ID, "1.0", PARENT, "test@1"), state.marker)
+    }
+
+    @Test
+    fun readsCompleteWithTheMarkerMapped() {
+        givenProjectAtTheFixedId(COMPLETE_MARKER, PARENT)
+
+        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
+
+        assertEquals(
+            BuildChainStateDTO(
+                FIXED_PROJECT_ID,
+                BuildChainState.COMPLETE,
+                PARENT,
+                BuildChainMarkerDTO(COMPONENT_ID, "1.0", PARENT, "test@1"),
+            ),
+            state,
+        )
+        // A project at the fixed id is not searched for older chains.
+        verify(teamcityClient, never()).getProjectsWithLocatorAndFields(any(), any())
+        assertOnlyRead()
+    }
+
+    @Test
+    fun readsTheActualParentOfAMovedProject() {
+        givenProjectAtTheFixedId(COMPLETE_MARKER, "Moved_To")
+
+        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
+
+        assertEquals("Moved_To", state.parentProjectId)
+        assertEquals(PARENT, state.marker!!.parentProjectId)
+    }
+
+    @Test
+    fun rejectsMinorVersionThatCannotMapOneToOneWhenReadingBeforeCallingAnything() {
+        assertThrows<ValidationException> { service.getBuildChainState(COMPONENT_ID, "1_0", COMPONENT) }
+
+        verifyNoInteractions(teamcityClient, creator)
+    }
+
+    @Test
+    fun mapsMissingPermissionWhenReadingToForbiddenWithoutAParent() {
+        whenever(teamcityClient.getProject(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID))) doThrow feignException(403)
+
+        val e = assertThrows<ForbiddenException> { service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT) }
+
+        assertEquals("The service's TeamCity account has no permission for this operation", e.message)
+    }
+
+    @Test
+    fun mapsUnreachableTeamcityWhenReadingToUpstream() {
+        whenever(teamcityClient.getProject(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID))) doThrow feignException(500)
+
+        val e = assertThrows<UpstreamException> { service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT) }
+
+        assertEquals("TeamCity answered HTTP 500", e.message)
+    }
+
+    private fun givenNothingAtTheFixedId() {
+        whenever(teamcityClient.getProject(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID))) doThrow feignException(404)
+        givenSearchFinds()
+    }
+
+    private fun givenProjectAtTheFixedId(
+        description: String?,
+        parentProjectId: String,
+    ) {
+        whenever(teamcityClient.getProject(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID))) doReturn
+            TeamcityProject(FIXED_PROJECT_ID, COMPONENT, parentProjectId, null, "", "", null, null, null, null, null, description)
+    }
+
+    /** Reading the state changes nothing in TeamCity. */
+    private fun assertOnlyRead() {
+        verify(teamcityClient, never()).setProjectDescription(any<ProjectLocator>(), any())
+        verifyNoInteractions(creator)
+    }
+
     /** The creator reports the project, and by then the incomplete marker must be written: nothing else exists yet. */
     private fun givenCreatorCreatesTheProjectAndReturns(result: BuildChainResult) {
         whenever(creator.create(any(), any(), any())).thenAnswer { invocation ->
@@ -450,9 +578,11 @@ class BuildChainServiceImplTest {
         id: String,
         nameInherited: Boolean = false,
         versionInherited: Boolean = false,
+        parentProjectId: String? = null,
     ) = TeamcityProject(
         id,
         id,
+        parentProjectId,
         href = "",
         webUrl = "",
         parameters = ProjectParameters(
@@ -498,6 +628,7 @@ class BuildChainServiceImplTest {
             "minorVersion=1.0 parentProjectId=Parent provisioningConfiguration=test@1"
         private const val INCOMPLETE_MARKER = "$MARKER_PREFIX state=incomplete"
         private const val COMPLETE_MARKER = "$MARKER_PREFIX state=complete"
+        private const val UNREADABLE_MARKER = "$MARKER_PREFIX state=other"
 
         private const val USERNAME = "service-account"
 

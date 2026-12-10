@@ -25,9 +25,13 @@ import org.octopusden.octopus.teamcityautomationservice.TeamcityServer.Companion
 import org.octopusden.octopus.teamcityautomationservice.TeamcityServer.Companion.TEST_USER
 import org.octopusden.octopus.teamcityautomationservice.TeamcityServer.Companion.TEST_USER_2
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainMarkerDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainState
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainStateDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.ConflictReason
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.CreateBuildChainRequest
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.ExtraStageDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.OlderChainDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.AlreadyExistsException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.NotFoundException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.PartiallyCreatedException
@@ -291,6 +295,70 @@ class BuildChainFuncTest {
         } finally {
             server.client.deleteProject(olderChain)
         }
+    }
+
+    @ParameterizedTest
+    @MethodSource("servers")
+    fun readsTheStateBeforeAndAfterCreating(server: TeamcityServer) {
+        server.resetParentProject()
+        val request = request("ee-component")
+        val projectId = projectIdOf("ee-component")
+
+        Assertions.assertEquals(
+            BuildChainStateDTO(projectId, BuildChainState.ABSENT),
+            server.service.getBuildChainState(request.componentId, "1.0", "ee-component"),
+        )
+        server.service.createBuildChain(request)
+
+        Assertions.assertEquals(
+            BuildChainStateDTO(
+                projectId,
+                BuildChainState.COMPLETE,
+                PARENT_PROJECT,
+                BuildChainMarkerDTO(request.componentId, "1.0", PARENT_PROJECT, "test@1"),
+            ),
+            server.service.getBuildChainState(request.componentId, "1.0", "ee-component"),
+        )
+    }
+
+    @ParameterizedTest
+    @MethodSource("servers")
+    fun readsAbsentListingAnOlderChain(server: TeamcityServer) {
+        server.resetParentProject()
+        val olderChain = "OlderChainOfEeComponent"
+        runCatching { server.client.deleteProject(olderChain) }
+        server.client.createProject(TeamcityCreateProject(olderChain, olderChain, TeamcityLinkProject("RDDepartment")))
+        try {
+            server.client.setParameter(ConfigurationType.PROJECT, olderChain, "COMPONENT_NAME", "ee-component")
+            server.client.setParameter(ConfigurationType.PROJECT, olderChain, "PROJECT_VERSION", "1.0")
+
+            val state = server.service.getBuildChainState(componentIdOf("ee-component"), "1.0", "ee-component")
+
+            Assertions.assertEquals(
+                BuildChainStateDTO(
+                    projectIdOf("ee-component"),
+                    BuildChainState.ABSENT,
+                    olderChains = listOf(OlderChainDTO(olderChain, "RDDepartment")),
+                ),
+                state,
+            )
+            server.assertNoProject(projectIdOf("ee-component"))
+        } finally {
+            server.client.deleteProject(olderChain)
+        }
+    }
+
+    /** A project made by hand at the fixed id has no marker to say it was finished. */
+    @ParameterizedTest
+    @MethodSource("servers")
+    fun readsIncompleteForAProjectWithoutAMarker(server: TeamcityServer) {
+        server.resetParentProject()
+        val projectId = projectIdOf("ee-component")
+        server.client.createProject(TeamcityCreateProject(projectId, projectId, TeamcityLinkProject(PARENT_PROJECT)))
+
+        val state = server.service.getBuildChainState(componentIdOf("ee-component"), "1.0", "ee-component")
+
+        Assertions.assertEquals(BuildChainStateDTO(projectId, BuildChainState.INCOMPLETE, PARENT_PROJECT), state)
     }
 
     @ParameterizedTest

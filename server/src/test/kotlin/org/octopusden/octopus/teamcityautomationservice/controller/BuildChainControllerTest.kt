@@ -20,8 +20,12 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainMarkerDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainState
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainStateDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.ConflictReason
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.CreateBuildChainRequest
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.OlderChainDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.AlreadyExistsException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.ForbiddenException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.NotFoundException
@@ -241,6 +245,80 @@ class BuildChainControllerTest {
             jsonPath("$.errorCode") { value("NOT_FOUND") }
         }
     }
+
+    @Test
+    fun answersTheStateOfAChain() {
+        whenever(buildChainService.getBuildChainState(COMPONENT_ID, "1.0", "component")) doReturn
+            BuildChainStateDTO(
+                "C_1_0",
+                BuildChainState.COMPLETE,
+                "Parent",
+                BuildChainMarkerDTO(COMPONENT_ID, "1.0", "Parent", "test@1"),
+            )
+
+        getState(COMPONENT_ID.toString(), "1.0", "component").andExpect {
+            status { isOk() }
+            jsonPath("$.projectId") { value("C_1_0") }
+            jsonPath("$.state") { value("COMPLETE") }
+            jsonPath("$.parentProjectId") { value("Parent") }
+            jsonPath("$.marker.componentId") { value(COMPONENT_ID.toString()) }
+            jsonPath("$.marker.minorVersion") { value("1.0") }
+            jsonPath("$.marker.parentProjectId") { value("Parent") }
+            jsonPath("$.marker.provisioningConfiguration") { value("test@1") }
+            jsonPath("$.olderChains") { isEmpty() }
+        }
+    }
+
+    @Test
+    fun answersTheOlderChainsOfAnAbsentChain() {
+        whenever(buildChainService.getBuildChainState(COMPONENT_ID, "1.0", "component")) doReturn
+            BuildChainStateDTO("C_1_0", BuildChainState.ABSENT, olderChains = listOf(OlderChainDTO("Old_1", "Old_Parent")))
+
+        getState(COMPONENT_ID.toString(), "1.0", "component").andExpect {
+            status { isOk() }
+            jsonPath("$.state") { value("ABSENT") }
+            jsonPath("$.olderChains[0].projectId") { value("Old_1") }
+            jsonPath("$.olderChains[0].parentProjectId") { value("Old_Parent") }
+        }
+    }
+
+    @Test
+    fun rejectsStateReadWithoutComponent() {
+        mockMvc.get("/rest/api/1/build-chains/$COMPONENT_ID/1.0").andExpect {
+            status { isBadRequest() }
+            jsonPath("$.errorCode") { value("VALIDATION") }
+        }
+        verifyNoInteractions(buildChainService)
+    }
+
+    @Test
+    fun rejectsStateReadOfMalformedComponentIdWithoutEchoingIt() {
+        getState("not-a-uuid-secret", "1.0", "component").andExpect {
+            status { isBadRequest() }
+            jsonPath("$.errorCode") { value("VALIDATION") }
+            jsonPath("$.errorMessage") { value("componentId: of the wrong type") }
+            content { string(not(containsString("not-a-uuid-secret"))) }
+        }
+        verifyNoInteractions(buildChainService)
+    }
+
+    @Test
+    fun rejectsStateReadOfBadMinorVersion() {
+        whenever(buildChainService.getBuildChainState(any(), any(), any())) doThrow
+            ValidationException("minorVersion: must contain only letters, digits and '.'")
+
+        getState(COMPONENT_ID.toString(), "1_0", "component").andExpect {
+            status { isBadRequest() }
+            jsonPath("$.errorCode") { value("VALIDATION") }
+            jsonPath("$.errorMessage") { value(containsString("minorVersion")) }
+        }
+    }
+
+    private fun getState(
+        componentId: String,
+        minorVersion: String,
+        component: String,
+    ): ResultActionsDsl = mockMvc.get("/rest/api/1/build-chains/$componentId/$minorVersion?component=$component")
 
     private fun post(body: String): ResultActionsDsl =
         mockMvc.post("/rest/api/1/build-chains") {

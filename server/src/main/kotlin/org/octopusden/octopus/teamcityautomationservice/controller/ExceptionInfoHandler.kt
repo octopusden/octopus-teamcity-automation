@@ -16,6 +16,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestControllerAdvice
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
 import org.springframework.web.ErrorResponse as SpringErrorResponse
 
 /**
@@ -75,6 +76,15 @@ class ExceptionInfoHandler {
             ?.joinToString(".") { it.fieldName ?: "[${it.index}]" }
             ?.takeIf { it.isNotEmpty() }
         val message = field?.let { "$it: missing or of the wrong type" } ?: "Malformed request body"
+        log.warn("Invalid request: {}", message)
+        return ErrorResponse(TeamcityAutomationServiceErrorCode.VALIDATION, message)
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException::class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    fun handleArgumentTypeMismatch(exception: MethodArgumentTypeMismatchException): ErrorResponse {
+        // The parameter name only: the rejected value is not echoed.
+        val message = "${exception.name}: of the wrong type"
         log.warn("Invalid request: {}", message)
         return ErrorResponse(TeamcityAutomationServiceErrorCode.VALIDATION, message)
     }

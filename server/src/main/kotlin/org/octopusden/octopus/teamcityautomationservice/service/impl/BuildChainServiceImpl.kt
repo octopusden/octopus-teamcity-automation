@@ -15,8 +15,12 @@ import org.octopusden.octopus.infrastructure.teamcity.client.getBuildTypes
 import org.octopusden.octopus.infrastructure.teamcity.client.getProject
 import org.octopusden.octopus.infrastructure.teamcity.client.setProjectDescription
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainMarkerDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainState
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainStateDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.ConflictReason
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.CreateBuildChainRequest
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.OlderChainDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.AlreadyExistsException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.ForbiddenException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.NotFoundException
@@ -29,6 +33,7 @@ import org.octopusden.octopus.teamcityautomationservice.config.TeamcityPropertie
 import org.octopusden.octopus.teamcityautomationservice.service.BuildChainService
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
+import java.util.UUID
 import org.octopusden.octopus.components.registry.core.exceptions.NotFoundException as RegistryNotFoundException
 
 /**
@@ -58,10 +63,16 @@ class BuildChainServiceImpl(
             request.parentProjectId,
         )
         val buildChainRequest = request.toBuildChainRequest()
-        val call = Call(request, servers)
+        val call = Call(
+            request.component,
+            request.minorVersion,
+            fixedProjectId(request.componentId, request.minorVersion),
+            request.parentProjectId,
+            servers,
+        )
 
         // Before any mutation: proves the credentials and the parent, and refuses a re-run.
-        val parentProject = getParentProject(call)
+        val parentProject = getParentProject(request.parentProjectId, call)
         getProjectAtFixedId(call)?.let { existing ->
             throw AlreadyExistsException(
                 "A chain for '${request.component}' ${request.minorVersion} already exists as '${existing.id}'",
@@ -69,7 +80,7 @@ class BuildChainServiceImpl(
                 ConflictReason.FIXED_ID_TAKEN,
             )
         }
-        findOlderChain(call)?.let { older ->
+        findOlderChains(call).firstOrNull()?.let { older ->
             throw AlreadyExistsException(
                 "A chain for '${request.component}' ${request.minorVersion} already exists as '${older.id}', " +
                     "made before chains had fixed ids",
@@ -109,11 +120,41 @@ class BuildChainServiceImpl(
         return result.toDTO()
     }
 
-    private fun CreateBuildChainRequest.toBuildChainRequest(): BuildChainRequest {
-        // Another character could make two minor versions map to one id.
+    /** Reads only: the project at the fixed id says whether the chain exists and was finished. */
+    override fun getBuildChainState(
+        componentId: UUID,
+        minorVersion: String,
+        component: String,
+    ): BuildChainStateDTO {
+        log.info("Read the state of the build chain for '{}' {}", component, minorVersion)
+        requireValidMinorVersion(minorVersion)
+        val projectId = fixedProjectId(componentId, minorVersion)
+        val call = Call(component, minorVersion, projectId, null, servers)
+
+        val project = getProjectAtFixedId(call)
+            ?: return BuildChainStateDTO(
+                projectId,
+                BuildChainState.ABSENT,
+                olderChains = findOlderChains(call).map { OlderChainDTO(it.id, it.parentProjectId.orEmpty()) },
+            )
+        val marker = BuildChainMarker.parse(project.description)
+        return BuildChainStateDTO(
+            projectId,
+            if (marker?.complete == true) BuildChainState.COMPLETE else BuildChainState.INCOMPLETE,
+            project.parentProjectId,
+            marker?.toDTO(),
+        )
+    }
+
+    // Another character could make two minor versions map to one id.
+    private fun requireValidMinorVersion(minorVersion: String) {
         if (!MINOR_VERSION.matches(minorVersion)) {
             throw ValidationException("minorVersion: must contain only letters, digits and '.'")
         }
+    }
+
+    private fun CreateBuildChainRequest.toBuildChainRequest(): BuildChainRequest {
+        requireValidMinorVersion(minorVersion)
         return try {
             BuildChainRequest(
                 parentProjectId,
@@ -121,7 +162,7 @@ class BuildChainServiceImpl(
                 minorVersion,
                 createChecklist,
                 createRcForce,
-                projectId = fixedProjectId(),
+                projectId = fixedProjectId(componentId, minorVersion),
                 branchSpec = branchSpec,
                 extraStages = extraStages.map {
                     ExtraStage(
@@ -141,20 +182,28 @@ class BuildChainServiceImpl(
     private fun CreateBuildChainRequest.toMarker(complete: Boolean) =
         BuildChainMarker(componentId, minorVersion, parentProjectId, provisioningConfiguration, complete)
 
-    private fun CreateBuildChainRequest.fixedProjectId() = "C_${componentId.toString().replace("-", "")}_${minorVersion.replace(".", "_")}"
+    private fun BuildChainMarker.toDTO() = BuildChainMarkerDTO(componentId, minorVersion, parentProjectId, provisioningConfiguration)
 
-    private fun getParentProject(call: Call): TeamcityProject =
+    private fun fixedProjectId(
+        componentId: UUID,
+        minorVersion: String,
+    ) = "C_${componentId.toString().replace("-", "")}_${minorVersion.replace(".", "_")}"
+
+    private fun getParentProject(
+        parentProjectId: String,
+        call: Call,
+    ): TeamcityProject =
         try {
-            teamcityClient.getProject(call.request.parentProjectId)
+            teamcityClient.getProject(parentProjectId)
         } catch (e: FeignException.NotFound) {
-            throw NotFoundException("TeamCity project '${call.request.parentProjectId}' not found", e)
+            throw NotFoundException("TeamCity project '$parentProjectId' not found", e)
         } catch (e: FeignException) {
             throw toServiceException(e, call)
         }
 
     private fun getProjectAtFixedId(call: Call): TeamcityProject? =
         try {
-            teamcityClient.getProject(call.request.fixedProjectId())
+            teamcityClient.getProject(call.projectId)
         } catch (e: FeignException.NotFound) {
             null
         } catch (e: FeignException) {
@@ -162,12 +211,11 @@ class BuildChainServiceImpl(
         }
 
     /** A project, under any parent, that has this component and minor version as its own parameters. */
-    private fun findOlderChain(call: Call): TeamcityProject? {
-        val request = call.request
+    private fun findOlderChains(call: Call): List<TeamcityProject> {
         val locator = ProjectLocator(
             parameter = listOf(
-                PropertyLocator(COMPONENT_NAME, request.component, PropertyLocator.MatchType.EQUALS),
-                PropertyLocator(PROJECT_VERSION, request.minorVersion, PropertyLocator.MatchType.EQUALS),
+                PropertyLocator(COMPONENT_NAME, call.component, PropertyLocator.MatchType.EQUALS),
+                PropertyLocator(PROJECT_VERSION, call.minorVersion, PropertyLocator.MatchType.EQUALS),
             ),
         )
         val projects = try {
@@ -176,8 +224,8 @@ class BuildChainServiceImpl(
             throw toServiceException(e, call)
         }
         // The locator also matches parameters inherited from an ancestor, which do not make a project a chain.
-        return projects.find {
-            it.hasOwnParameter(COMPONENT_NAME, request.component) && it.hasOwnParameter(PROJECT_VERSION, request.minorVersion)
+        return projects.filter {
+            it.hasOwnParameter(COMPONENT_NAME, call.component) && it.hasOwnParameter(PROJECT_VERSION, call.minorVersion)
         }
     }
 
@@ -193,7 +241,7 @@ class BuildChainServiceImpl(
         projectId: String,
         cause: Exception,
     ): PartiallyCreatedException {
-        val component = call.request.component
+        val component = call.component
         val buildTypeIds = runCatching { teamcityClient.getBuildTypes(projectId).buildTypes.map { it.id } }
             .onFailure { log.error("Cannot list the build configurations created for '{}' in {}", component, projectId, it) }
             .getOrNull()
@@ -217,11 +265,11 @@ class BuildChainServiceImpl(
             return null
         }
         return runCatching { getProjectAtFixedId(call) }
-            .onFailure { log.error("Cannot tell whether '{}' was created by another request", call.request.component, it) }
+            .onFailure { log.error("Cannot tell whether '{}' was created by another request", call.component, it) }
             .getOrNull()
             ?.let { existing ->
                 AlreadyExistsException(
-                    "Project '${existing.id}' for '${call.request.component}' was created by another request while this one ran",
+                    "Project '${existing.id}' for '${call.component}' was created by another request while this one ran",
                     existing.id,
                     ConflictReason.FIXED_ID_TAKEN,
                 )
@@ -243,8 +291,8 @@ class BuildChainServiceImpl(
                 UpstreamException("The service's TeamCity account was rejected by TeamCity", exception)
             server == TEAMCITY && exception is FeignException.Forbidden ->
                 ForbiddenException(
-                    "The service's TeamCity account has no permission for this operation under project " +
-                        "'${call.request.parentProjectId}'",
+                    "The service's TeamCity account has no permission for this operation" +
+                        call.parentProjectId?.let { " under project '$it'" }.orEmpty(),
                     exception,
                 )
             else ->
@@ -268,8 +316,12 @@ class BuildChainServiceImpl(
         val componentsRegistry: BaseUrl,
     )
 
+    /** What one request needs to name its errors; there is no parent when the call only reads the state. */
     private class Call(
-        val request: CreateBuildChainRequest,
+        val component: String,
+        val minorVersion: String,
+        val projectId: String,
+        val parentProjectId: String?,
         private val servers: Servers,
     ) {
         fun serverOf(exception: FeignException): String {

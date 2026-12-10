@@ -65,7 +65,7 @@ integration tests and `ft` cases are added in the same group and run on TeamCity
 
 ## 11. Service: state read
 
-- [ ] 11.1 `BuildChainStateDTO`, `GET /rest/api/1/build-chains/{componentId}/{minorVersion}`, client
+- [x] 11.1 `BuildChainStateDTO`, `GET /rest/api/1/build-chains/{componentId}/{minorVersion}`, client
       method. `ft` cases: complete, incomplete, other parent, older chain
 
 ## 12. Service: authentication

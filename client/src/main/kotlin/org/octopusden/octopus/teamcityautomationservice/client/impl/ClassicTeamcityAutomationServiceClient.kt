@@ -14,7 +14,9 @@ import feign.slf4j.Slf4jLogger
 import org.octopusden.octopus.teamcityautomationservice.client.TeamcityAutomationServiceClient
 import org.octopusden.octopus.teamcityautomationservice.client.TeamcityAutomationServiceErrorDecoder
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainStateDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.CreateBuildChainRequest
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 class ClassicTeamcityAutomationServiceClient(
@@ -35,6 +37,12 @@ class ClassicTeamcityAutomationServiceClient(
     )
 
     override fun createBuildChain(request: CreateBuildChainRequest): BuildChainDTO = client.createBuildChain(request)
+
+    override fun getBuildChainState(
+        componentId: UUID,
+        minorVersion: String,
+        component: String,
+    ): BuildChainStateDTO = client.getBuildChainState(componentId, minorVersion, component)
 
     companion object {
         private fun getMapper(): ObjectMapper =
