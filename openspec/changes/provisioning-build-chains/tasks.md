@@ -59,8 +59,8 @@ integration tests and `ft` cases are added in the same group and run on TeamCity
 
 ## 10. Service: create only when nothing is there
 
-- [ ] 10.1 `ConflictReason` on `ErrorResponse` and `AlreadyExistsException`, through the client decoder
-- [ ] 10.2 Project at the fixed id → `409 FIXED_ID_TAKEN`; older-chain search → `409 OLDER_CHAIN`. `ft`
+- [x] 10.1 `ConflictReason` on `ErrorResponse` and `AlreadyExistsException`, through the client decoder
+- [x] 10.2 Project at the fixed id → `409 FIXED_ID_TAKEN`; older-chain search → `409 OLDER_CHAIN`. `ft`
       cases: retry, older chain
 
 ## 11. Service: state read

@@ -9,6 +9,9 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
 import org.octopusden.octopus.infrastructure.teamcity.client.ConfigurationType
 import org.octopusden.octopus.infrastructure.teamcity.client.deleteBuildType
+import org.octopusden.octopus.infrastructure.teamcity.client.deleteProject
+import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityCreateProject
+import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityLinkProject
 import org.octopusden.octopus.infrastructure.teamcity.client.getBuildSteps
 import org.octopusden.octopus.infrastructure.teamcity.client.getBuildTypes
 import org.octopusden.octopus.infrastructure.teamcity.client.getProject
@@ -22,6 +25,7 @@ import org.octopusden.octopus.teamcityautomationservice.TeamcityServer.Companion
 import org.octopusden.octopus.teamcityautomationservice.TeamcityServer.Companion.TEST_USER
 import org.octopusden.octopus.teamcityautomationservice.TeamcityServer.Companion.TEST_USER_2
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.ConflictReason
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.CreateBuildChainRequest
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.ExtraStageDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.AlreadyExistsException
@@ -251,12 +255,37 @@ class BuildChainFuncTest {
         }
 
         Assertions.assertEquals(first.projectId, e.projectId)
+        Assertions.assertEquals(ConflictReason.FIXED_ID_TAKEN, e.reason)
         Assertions.assertEquals(
             4,
             server.client
                 .getBuildTypes(first.projectId)
                 .buildTypes.size,
         )
+    }
+
+    /** A chain made before ids were fixed: another parent, own parameters, no fixed id. */
+    @ParameterizedTest
+    @MethodSource("servers")
+    fun rejectsOlderChainWithoutCreatingAnything(server: TeamcityServer) {
+        server.resetParentProject()
+        val olderChain = "OlderChainOfEeComponent"
+        runCatching { server.client.deleteProject(olderChain) }
+        server.client.createProject(TeamcityCreateProject(olderChain, olderChain, TeamcityLinkProject("RDDepartment")))
+        try {
+            server.client.setParameter(ConfigurationType.PROJECT, olderChain, "COMPONENT_NAME", "ee-component")
+            server.client.setParameter(ConfigurationType.PROJECT, olderChain, "PROJECT_VERSION", "1.0")
+
+            val e = Assertions.assertThrows(AlreadyExistsException::class.java) {
+                server.service.createBuildChain(request("ee-component"))
+            }
+
+            Assertions.assertEquals(ConflictReason.OLDER_CHAIN, e.reason)
+            Assertions.assertEquals(olderChain, e.projectId)
+            server.assertNoProject(projectIdOf("ee-component"))
+        } finally {
+            server.client.deleteProject(olderChain)
+        }
     }
 
     @ParameterizedTest

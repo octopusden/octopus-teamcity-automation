@@ -9,9 +9,12 @@ import org.octopusden.octopus.automation.teamcity.buildchain.ExtraStage
 import org.octopusden.octopus.automation.teamcity.buildchain.StageCheckout
 import org.octopusden.octopus.infrastructure.teamcity.client.TeamcityClient
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityProject
+import org.octopusden.octopus.infrastructure.teamcity.client.dto.locator.ProjectLocator
+import org.octopusden.octopus.infrastructure.teamcity.client.dto.locator.PropertyLocator
 import org.octopusden.octopus.infrastructure.teamcity.client.getBuildTypes
 import org.octopusden.octopus.infrastructure.teamcity.client.getProject
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.ConflictReason
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.CreateBuildChainRequest
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.AlreadyExistsException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.ForbiddenException
@@ -58,6 +61,21 @@ class BuildChainServiceImpl(
 
         // Before any mutation: proves the credentials and the parent, and refuses a re-run.
         val parentProject = getParentProject(call)
+        getProjectAtFixedId(call)?.let { existing ->
+            throw AlreadyExistsException(
+                "A chain for '${request.component}' ${request.minorVersion} already exists as '${existing.id}'",
+                existing.id,
+                ConflictReason.FIXED_ID_TAKEN,
+            )
+        }
+        findOlderChain(call)?.let { older ->
+            throw AlreadyExistsException(
+                "A chain for '${request.component}' ${request.minorVersion} already exists as '${older.id}', " +
+                    "made before chains had fixed ids",
+                older.id,
+                ConflictReason.OLDER_CHAIN,
+            )
+        }
         parentProject.findChild(request.component)?.let { existing ->
             throw AlreadyExistsException(
                 "Project '${request.component}' already exists under '${request.parentProjectId}' as '${existing.id}'. " +
@@ -123,6 +141,40 @@ class BuildChainServiceImpl(
             throw toServiceException(e, call)
         }
 
+    private fun getProjectAtFixedId(call: Call): TeamcityProject? =
+        try {
+            teamcityClient.getProject(call.request.fixedProjectId())
+        } catch (e: FeignException.NotFound) {
+            null
+        } catch (e: FeignException) {
+            throw toServiceException(e, call)
+        }
+
+    /** A project, under any parent, that has this component and minor version as its own parameters. */
+    private fun findOlderChain(call: Call): TeamcityProject? {
+        val request = call.request
+        val locator = ProjectLocator(
+            parameter = listOf(
+                PropertyLocator(COMPONENT_NAME, request.component, PropertyLocator.MatchType.EQUALS),
+                PropertyLocator(PROJECT_VERSION, request.minorVersion, PropertyLocator.MatchType.EQUALS),
+            ),
+        )
+        val projects = try {
+            teamcityClient.getProjectsWithLocatorAndFields(locator, OLDER_CHAIN_FIELDS).projects
+        } catch (e: FeignException) {
+            throw toServiceException(e, call)
+        }
+        // The locator also matches parameters inherited from an ancestor, which do not make a project a chain.
+        return projects.find {
+            it.hasOwnParameter(COMPONENT_NAME, request.component) && it.hasOwnParameter(PROJECT_VERSION, request.minorVersion)
+        }
+    }
+
+    private fun TeamcityProject.hasOwnParameter(
+        name: String,
+        value: String,
+    ) = parameters?.properties.orEmpty().any { it.name == name && it.value == value && it.inherited != true }
+
     private fun TeamcityProject.findChild(name: String) = projects?.projects?.find { it.name == name }
 
     private fun partiallyCreated(
@@ -153,14 +205,14 @@ class BuildChainServiceImpl(
         if (cause !is FeignException || call.serverOf(cause) != TEAMCITY) {
             return null
         }
-        return runCatching { teamcityClient.getProject(call.request.parentProjectId).findChild(call.request.component) }
+        return runCatching { getProjectAtFixedId(call) }
             .onFailure { log.error("Cannot tell whether '{}' was created by another request", call.request.component, it) }
             .getOrNull()
             ?.let { existing ->
                 AlreadyExistsException(
-                    "Project '${call.request.component}' was created under '${call.request.parentProjectId}' as " +
-                        "'${existing.id}' by another request while this one ran",
+                    "Project '${existing.id}' for '${call.request.component}' was created by another request while this one ran",
                     existing.id,
+                    ConflictReason.FIXED_ID_TAKEN,
                 )
             }
     }
@@ -225,6 +277,9 @@ class BuildChainServiceImpl(
         private val log = LoggerFactory.getLogger(BuildChainServiceImpl::class.java)
         private const val TEAMCITY = "TeamCity"
         private const val COMPONENTS_REGISTRY = "Components Registry"
+        private const val COMPONENT_NAME = "COMPONENT_NAME"
+        private const val PROJECT_VERSION = "PROJECT_VERSION"
+        private const val OLDER_CHAIN_FIELDS = "project(id,parentProjectId,parameters(property(name,value,inherited)))"
         private val MINOR_VERSION = Regex("[A-Za-z0-9.]+")
 
         private fun baseUrlOf(

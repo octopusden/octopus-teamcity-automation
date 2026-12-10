@@ -52,7 +52,7 @@ class TeamcityAutomationServiceErrorDecoder(
             TeamcityAutomationServiceErrorCode.UNAUTHORIZED -> UnauthorizedException(errorMessage)
             TeamcityAutomationServiceErrorCode.FORBIDDEN -> ForbiddenException(errorMessage)
             TeamcityAutomationServiceErrorCode.NOT_FOUND -> NotFoundException(errorMessage)
-            TeamcityAutomationServiceErrorCode.ALREADY_EXISTS -> AlreadyExistsException(errorMessage, projectId.orEmpty())
+            TeamcityAutomationServiceErrorCode.ALREADY_EXISTS -> AlreadyExistsException(errorMessage, projectId.orEmpty(), reason)
             TeamcityAutomationServiceErrorCode.UNSUPPORTED_COMPONENT -> UnsupportedComponentException(errorMessage)
             TeamcityAutomationServiceErrorCode.PARTIALLY_CREATED ->
                 PartiallyCreatedException(errorMessage, projectId.orEmpty(), buildTypeIds.orEmpty())

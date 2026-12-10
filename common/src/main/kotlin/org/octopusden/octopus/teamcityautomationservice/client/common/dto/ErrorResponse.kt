@@ -9,4 +9,8 @@ data class ErrorResponse(
     val errorMessage: String,
     val projectId: String? = null,
     val buildTypeIds: List<String>? = null,
+    val reason: ConflictReason? = null,
 )
+
+/** Why a chain is not created: [FIXED_ID_TAKEN] is a project at the chain's fixed id, [OLDER_CHAIN] one made before ids were fixed. */
+enum class ConflictReason { FIXED_ID_TAKEN, OLDER_CHAIN }

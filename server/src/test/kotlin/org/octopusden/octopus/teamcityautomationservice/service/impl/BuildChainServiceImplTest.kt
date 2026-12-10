@@ -14,6 +14,7 @@ import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
@@ -35,8 +36,11 @@ import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityBuildTy
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityBuildTypes
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityProject
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityProjects
+import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityProperty
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.locator.ProjectLocator
+import org.octopusden.octopus.infrastructure.teamcity.client.dto.locator.PropertyLocator
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.ConflictReason
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.CreateBuildChainRequest
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.ExtraStageDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.StageCheckout
@@ -52,6 +56,7 @@ import org.octopusden.octopus.teamcityautomationservice.config.TeamcityPropertie
 import java.util.UUID
 import org.octopusden.octopus.automation.teamcity.buildchain.StageCheckout as CoreStageCheckout
 import org.octopusden.octopus.components.registry.core.exceptions.NotFoundException as RegistryNotFoundException
+import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityProperties as ProjectParameters
 
 class BuildChainServiceImplTest {
     private val teamcityClient = mock<TeamcityClient>()
@@ -74,7 +79,7 @@ class BuildChainServiceImplTest {
             eq(parent()),
             any(),
         )
-        verify(teamcityClient, times(1)).getProject(any<ProjectLocator>())
+        verify(teamcityClient, times(2)).getProject(any<ProjectLocator>())
     }
 
     @Test
@@ -136,6 +141,76 @@ class BuildChainServiceImplTest {
 
         assertEquals(PROJECT_ID, e.projectId)
         assertTrue(e.message!!.contains("Delete it in TeamCity"))
+        verify(creator, never()).create(any(), any(), any())
+    }
+
+    @Test
+    fun refusesProjectAtTheFixedIdBeforeCreatingAnything() {
+        givenParent()
+        whenever(teamcityClient.getProject(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID))) doReturn
+            TeamcityProject(FIXED_PROJECT_ID, COMPONENT, href = "", webUrl = "")
+
+        val e = assertThrows<AlreadyExistsException> { service.createBuildChain(REQUEST) }
+
+        assertEquals(FIXED_PROJECT_ID, e.projectId)
+        assertEquals(ConflictReason.FIXED_ID_TAKEN, e.reason)
+        assertTrue(e.message!!.contains(FIXED_PROJECT_ID))
+        verify(creator, never()).create(any(), any(), any())
+    }
+
+    @Test
+    fun refusesOlderChainBeforeCreatingAnything() {
+        givenParent()
+        givenSearchFinds(olderChain("Old_1"), olderChain("Old_2"))
+
+        val e = assertThrows<AlreadyExistsException> { service.createBuildChain(REQUEST) }
+
+        assertEquals("Old_1", e.projectId)
+        assertEquals(ConflictReason.OLDER_CHAIN, e.reason)
+        assertTrue(e.message!!.contains("Old_1"))
+        verify(creator, never()).create(any(), any(), any())
+    }
+
+    @Test
+    fun doesNotTakeInheritedParametersForAnOlderChain() {
+        givenParent()
+        givenSearchFinds(
+            olderChain("Inherited_Name", nameInherited = true),
+            olderChain("Inherited_Version", versionInherited = true),
+        )
+        whenever(creator.create(any(), any(), any())) doReturn RESULT
+
+        service.createBuildChain(REQUEST)
+
+        verify(creator).create(any(), any(), any())
+    }
+
+    @Test
+    fun searchesOlderChainsByTheOwnComponentNameAndMinorVersion() {
+        givenParent()
+        whenever(creator.create(any(), any(), any())) doReturn RESULT
+
+        service.createBuildChain(REQUEST)
+
+        val locator = argumentCaptor<ProjectLocator>()
+        val fields = argumentCaptor<String>()
+        verify(teamcityClient).getProjectsWithLocatorAndFields(locator.capture(), fields.capture())
+        assertEquals(
+            listOf("COMPONENT_NAME" to COMPONENT, "PROJECT_VERSION" to "1.0"),
+            locator.firstValue.parameter!!.map { it.name to it.value },
+        )
+        assertTrue(locator.firstValue.parameter!!.all { it.matchType == PropertyLocator.MatchType.EQUALS })
+        assertEquals("project(id,parentProjectId,parameters(property(name,value,inherited)))", fields.firstValue)
+    }
+
+    @Test
+    fun mapsFailedOlderChainSearchToUpstream() {
+        givenParent()
+        whenever(teamcityClient.getProjectsWithLocatorAndFields(any(), any())) doThrow feignException(500)
+
+        val e = assertThrows<UpstreamException> { service.createBuildChain(REQUEST) }
+
+        assertEquals("TeamCity answered HTTP 500", e.message)
         verify(creator, never()).create(any(), any(), any())
     }
 
@@ -273,20 +348,21 @@ class BuildChainServiceImplTest {
         val e = assertThrows<IllegalStateException> { service.createBuildChain(REQUEST) }
 
         assertSame(failure, e)
-        verify(teamcityClient, times(1)).getProject(any<ProjectLocator>())
+        verify(teamcityClient, times(2)).getProject(any<ProjectLocator>())
     }
 
     @Test
     fun doesNotClaimAProjectAnotherRequestCreated() {
-        whenever(teamcityClient.getProject(any<ProjectLocator>())).thenReturn(
-            parent(),
-            parent(TeamcityProject(PROJECT_ID, COMPONENT, href = "", webUrl = "")),
-        )
+        givenParent()
+        whenever(teamcityClient.getProject(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID)))
+            .thenThrow(feignException(404))
+            .thenReturn(TeamcityProject(FIXED_PROJECT_ID, COMPONENT, href = "", webUrl = ""))
         whenever(creator.create(any(), any(), any())) doThrow feignException(400, "$TEAMCITY_URL/app/rest/projects")
 
         val e = assertThrows<AlreadyExistsException> { service.createBuildChain(REQUEST) }
 
-        assertEquals(PROJECT_ID, e.projectId)
+        assertEquals(FIXED_PROJECT_ID, e.projectId)
+        assertEquals(ConflictReason.FIXED_ID_TAKEN, e.reason)
         assertTrue(e.message!!.contains("by another request"))
     }
 
@@ -322,9 +398,33 @@ class BuildChainServiceImplTest {
         }
     }
 
+    /** The parent exists with these children, and nothing is at the fixed id or matches an older chain. */
     private fun givenParent(vararg children: TeamcityProject) {
-        whenever(teamcityClient.getProject(any<ProjectLocator>())) doReturn parent(*children)
+        whenever(teamcityClient.getProject(ProjectLocatorMatcher.withId(PARENT))) doReturn parent(*children)
+        whenever(teamcityClient.getProject(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID))) doThrow feignException(404)
+        givenSearchFinds()
     }
+
+    private fun givenSearchFinds(vararg projects: TeamcityProject) {
+        whenever(teamcityClient.getProjectsWithLocatorAndFields(any(), any())) doReturn TeamcityProjects(projects = projects.toList())
+    }
+
+    private fun olderChain(
+        id: String,
+        nameInherited: Boolean = false,
+        versionInherited: Boolean = false,
+    ) = TeamcityProject(
+        id,
+        id,
+        href = "",
+        webUrl = "",
+        parameters = ProjectParameters(
+            listOf(
+                TeamcityProperty("COMPONENT_NAME", COMPONENT, nameInherited, null),
+                TeamcityProperty("PROJECT_VERSION", "1.0", versionInherited, null),
+            ),
+        ),
+    )
 
     private fun parent(vararg children: TeamcityProject) =
         TeamcityProject(PARENT, PARENT, href = "", webUrl = "", projects = TeamcityProjects(projects = children.toList()))

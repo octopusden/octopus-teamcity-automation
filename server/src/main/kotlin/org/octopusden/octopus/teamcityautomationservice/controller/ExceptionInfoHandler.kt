@@ -34,7 +34,12 @@ class ExceptionInfoHandler {
         }
         val body = when (exception) {
             is AlreadyExistsException ->
-                ErrorResponse(exception.errorCode, exception.message.orEmpty(), projectId = exception.projectId)
+                ErrorResponse(
+                    exception.errorCode,
+                    exception.message.orEmpty(),
+                    projectId = exception.projectId,
+                    reason = exception.reason,
+                )
             is PartiallyCreatedException ->
                 ErrorResponse(
                     exception.errorCode,

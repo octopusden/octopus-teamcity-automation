@@ -20,6 +20,7 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.ConflictReason
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.CreateBuildChainRequest
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.AlreadyExistsException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.ForbiddenException
@@ -177,11 +178,12 @@ class BuildChainControllerTest {
 
     @Test
     fun namesExistingProjectIn409() {
-        whenever(buildChainService.createBuildChain(any())) doThrow AlreadyExistsException("exists", "P_C")
+        whenever(buildChainService.createBuildChain(any())) doThrow AlreadyExistsException("exists", "P_C", ConflictReason.FIXED_ID_TAKEN)
 
         post(VALID_BODY).andExpect {
             status { isConflict() }
             jsonPath("$.projectId") { value("P_C") }
+            jsonPath("$.reason") { value("FIXED_ID_TAKEN") }
         }
     }
 

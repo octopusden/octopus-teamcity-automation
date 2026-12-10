@@ -11,6 +11,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.ConflictReason
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.CreateBuildChainRequest
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.ExtraStageDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.StageCheckout
@@ -96,11 +97,12 @@ class ClassicTeamcityAutomationServiceClientTest {
     @Test
     fun carriesExistingProjectOf409() {
         status = 409
-        responseBody = """{"errorCode":"ALREADY_EXISTS","errorMessage":"exists","projectId":"P_C"}"""
+        responseBody = """{"errorCode":"ALREADY_EXISTS","errorMessage":"exists","projectId":"P_C","reason":"OLDER_CHAIN"}"""
 
         val e = assertThrows(AlreadyExistsException::class.java) { client.createBuildChain(REQUEST) }
 
         assertEquals("P_C", e.projectId)
+        assertEquals(ConflictReason.OLDER_CHAIN, e.reason)
     }
 
     @Test
