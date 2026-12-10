@@ -11,6 +11,3 @@ data class ExtraStageDTO(
     val checkout: StageCheckout = StageCheckout.NONE,
     val parametersFrom: Map<String, List<String>> = emptyMap(),
 )
-
-/** `COMPILE` attaches Compile's VCS roots to the stage. */
-enum class StageCheckout { COMPILE, NONE }
