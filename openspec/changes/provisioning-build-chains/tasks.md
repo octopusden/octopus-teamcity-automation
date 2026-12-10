@@ -47,14 +47,14 @@ integration tests and `ft` cases are added in the same group and run on TeamCity
 
 ## 8. teamcity-client (other repository)
 
-- [ ] 8.1 Project `description` field and a call to set it; release, then bump the version here.
+- [x] 8.1 Project `description` field and a call to set it; release, then bump the version here.
       Alternative if the release would hold us up: make that one call from the service itself
 - [ ] 8.2 Later, optional: artifact dependencies, so stages after Release can depend on Release's last
       successful build and never start a Release (design decision 6)
 
 ## 9. Service: marker
 
-- [ ] 9.1 Marker written from `onProjectCreated`, rewritten with `state=complete` last; parser. `ft` checks
+- [x] 9.1 Marker written from `onProjectCreated`, rewritten with `state=complete` last; parser. `ft` checks
       the description
 
 ## 10. Service: create only when nothing is there

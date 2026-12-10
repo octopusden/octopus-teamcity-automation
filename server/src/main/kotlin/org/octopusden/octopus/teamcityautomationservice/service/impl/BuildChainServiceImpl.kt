@@ -13,6 +13,7 @@ import org.octopusden.octopus.infrastructure.teamcity.client.dto.locator.Project
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.locator.PropertyLocator
 import org.octopusden.octopus.infrastructure.teamcity.client.getBuildTypes
 import org.octopusden.octopus.infrastructure.teamcity.client.getProject
+import org.octopusden.octopus.infrastructure.teamcity.client.setProjectDescription
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.ConflictReason
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.CreateBuildChainRequest
@@ -86,7 +87,14 @@ class BuildChainServiceImpl(
 
         var createdProject: TeamcityProject? = null
         val result = try {
-            buildChainCreator.create(buildChainRequest, parentProject) { createdProject = it }
+            val created = buildChainCreator.create(buildChainRequest, parentProject) {
+                createdProject = it
+                // Before the project gets anything else, so that a failure leaves it saying it is unfinished.
+                teamcityClient.setProjectDescription(it.id, request.toMarker(complete = false).toDescription())
+            }
+            // Last, so that only a finished chain says it is complete.
+            teamcityClient.setProjectDescription(created.projectId, request.toMarker(complete = true).toDescription())
+            created
         } catch (e: BuildChainException) {
             throw UnsupportedComponentException(e.message.orEmpty(), e)
         } catch (e: RegistryNotFoundException) {
@@ -129,6 +137,9 @@ class BuildChainServiceImpl(
             throw ValidationException(e.message.orEmpty(), e)
         }
     }
+
+    private fun CreateBuildChainRequest.toMarker(complete: Boolean) =
+        BuildChainMarker(componentId, minorVersion, parentProjectId, provisioningConfiguration, complete)
 
     private fun CreateBuildChainRequest.fixedProjectId() = "C_${componentId.toString().replace("-", "")}_${minorVersion.replace(".", "_")}"
 

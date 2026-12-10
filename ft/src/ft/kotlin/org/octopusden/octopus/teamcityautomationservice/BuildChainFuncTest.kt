@@ -94,6 +94,11 @@ class BuildChainFuncTest {
         )
         val tc = server.client
         Assertions.assertEquals(PARENT_PROJECT, tc.getProject(projectId).parentProjectId)
+        Assertions.assertEquals(
+            "octopus-provisioning:v1 componentId=${componentIdOf("ee-component")} minorVersion=1.0 " +
+                "parentProjectId=$PARENT_PROJECT provisioningConfiguration=test@1 state=complete",
+            tc.getProject(projectId).description,
+        )
         Assertions.assertEquals(4, tc.getBuildTypes(projectId).buildTypes.size)
         Assertions.assertEquals(MAVEN_COMPILE_TEMPLATE, server.templateOf(chain.compileBuildTypeId))
         Assertions.assertEquals(RC_TEMPLATE, server.templateOf(chain.rcBuildTypeId))

@@ -18,6 +18,7 @@ import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
@@ -39,6 +40,7 @@ import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityProject
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityProperty
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.locator.ProjectLocator
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.locator.PropertyLocator
+import org.octopusden.octopus.infrastructure.teamcity.client.setProjectDescription
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.ConflictReason
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.CreateBuildChainRequest
@@ -391,6 +393,41 @@ class BuildChainServiceImplTest {
         assertEquals("TeamCity answered HTTP 500", e.message)
     }
 
+    @Test
+    fun writesTheIncompleteMarkerWhenTheProjectIsCreatedAndTheCompleteOneLast() {
+        givenParent()
+        givenCreatorCreatesTheProjectAndReturns(RESULT)
+
+        service.createBuildChain(REQUEST)
+
+        inOrder(teamcityClient) {
+            verify(teamcityClient).setProjectDescription(ProjectLocatorMatcher.withId(PROJECT_ID), eq(INCOMPLETE_MARKER))
+            verify(teamcityClient).setProjectDescription(ProjectLocatorMatcher.withId(PROJECT_ID), eq(COMPLETE_MARKER))
+        }
+    }
+
+    @Test
+    fun reportsTheProjectWhenTheCompleteMarkerCannotBeWritten() {
+        val failure = feignException(500)
+        givenParent()
+        givenCreatorCreatesTheProjectAndReturns(RESULT)
+        whenever(teamcityClient.setProjectDescription(ProjectLocatorMatcher.withId(PROJECT_ID), eq(COMPLETE_MARKER))) doThrow failure
+
+        val e = assertThrows<PartiallyCreatedException> { service.createBuildChain(REQUEST) }
+
+        assertEquals(PROJECT_ID, e.projectId)
+        assertSame(failure, e.cause)
+    }
+
+    /** The creator reports the project, and by then the incomplete marker must be written: nothing else exists yet. */
+    private fun givenCreatorCreatesTheProjectAndReturns(result: BuildChainResult) {
+        whenever(creator.create(any(), any(), any())).thenAnswer { invocation ->
+            invocation.getArgument<(TeamcityProject) -> Unit>(2)(TeamcityProject(PROJECT_ID, COMPONENT, href = "", webUrl = ""))
+            verify(teamcityClient).setProjectDescription(ProjectLocatorMatcher.withId(PROJECT_ID), eq(INCOMPLETE_MARKER))
+            result
+        }
+    }
+
     private fun givenCreatorFailsAfterCreating(failure: Exception) {
         whenever(creator.create(any(), any(), any())).thenAnswer { invocation ->
             invocation.getArgument<(TeamcityProject) -> Unit>(2)(TeamcityProject(PROJECT_ID, COMPONENT, href = "", webUrl = ""))
@@ -456,6 +493,11 @@ class BuildChainServiceImplTest {
         private const val PROJECT_ID = "Parent_Component"
         private val COMPONENT_ID = UUID.fromString("0b9c6c1e-3f4a-4d2b-8e57-6a1d2c3b4e5f")
         private const val FIXED_PROJECT_ID = "C_0b9c6c1e3f4a4d2b8e576a1d2c3b4e5f_1_0"
+
+        private const val MARKER_PREFIX = "octopus-provisioning:v1 componentId=0b9c6c1e-3f4a-4d2b-8e57-6a1d2c3b4e5f " +
+            "minorVersion=1.0 parentProjectId=Parent provisioningConfiguration=test@1"
+        private const val INCOMPLETE_MARKER = "$MARKER_PREFIX state=incomplete"
+        private const val COMPLETE_MARKER = "$MARKER_PREFIX state=complete"
 
         private const val USERNAME = "service-account"
 
