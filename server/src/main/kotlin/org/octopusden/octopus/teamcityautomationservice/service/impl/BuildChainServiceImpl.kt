@@ -179,7 +179,7 @@ class BuildChainServiceImpl(
         return roots.any { root ->
             try {
                 val locator = ProjectLocator(id = parentProjectId, affectedProject = ProjectLocator(id = root))
-                teamcityClient.getProjectsWithLocatorAndFields(locator, "project(id)").projects.isNotEmpty()
+                teamcityClient.getProjectsWithLocatorAndFields(locator, "project(id,name,href,webUrl)").projects.isNotEmpty()
             } catch (e: FeignException.NotFound) {
                 // TeamCity answers 404 only when the root itself is missing: a misconfigured root must not hide the others.
                 log.warn("Allowed parent project '{}' does not exist in TeamCity", root)
@@ -326,7 +326,7 @@ class BuildChainServiceImpl(
         private const val COMPONENTS_REGISTRY = "Components Registry"
         private const val COMPONENT_NAME = "COMPONENT_NAME"
         private const val PROJECT_VERSION = "PROJECT_VERSION"
-        private const val OLDER_CHAIN_FIELDS = "project(id,parentProjectId,parameters(property(name,value,inherited)))"
+        private const val OLDER_CHAIN_FIELDS = "project(id,name,href,webUrl,parentProjectId,parameters(property(name,value,inherited)))"
 
         private fun baseUrlOf(
             url: String,

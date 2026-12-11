@@ -184,7 +184,7 @@ class BuildChainServiceImplTest {
         givenParent()
         whenever(creator.create(any(), any(), any())) doReturn RESULT
         val locator = argumentCaptor<ProjectLocator>()
-        whenever(teamcityClient.getProjectsWithLocatorAndFields(locator.capture(), eq("project(id)"))) doReturn
+        whenever(teamcityClient.getProjectsWithLocatorAndFields(locator.capture(), eq("project(id,name,href,webUrl)"))) doReturn
             TeamcityProjects(projects = listOf(TeamcityProject("Deep", "Deep", href = "", webUrl = "")))
 
         serviceAllowing(parents = listOf("Root")).createBuildChain(REQUEST)
@@ -211,10 +211,10 @@ class BuildChainServiceImplTest {
         givenParent()
         whenever(creator.create(any(), any(), any())) doReturn RESULT
         whenever(
-            teamcityClient.getProjectsWithLocatorAndFields(argThat { affectedProject?.id == "First" }, eq("project(id)")),
+            teamcityClient.getProjectsWithLocatorAndFields(argThat { affectedProject?.id == "First" }, eq("project(id,name,href,webUrl)")),
         ) doReturn TeamcityProjects(projects = emptyList())
         whenever(
-            teamcityClient.getProjectsWithLocatorAndFields(argThat { affectedProject?.id == "Second" }, eq("project(id)")),
+            teamcityClient.getProjectsWithLocatorAndFields(argThat { affectedProject?.id == "Second" }, eq("project(id,name,href,webUrl)")),
         ) doReturn TeamcityProjects(projects = listOf(TeamcityProject(PARENT, PARENT, href = "", webUrl = "")))
 
         serviceAllowing(parents = listOf("First", "Second")).createBuildChain(REQUEST)
@@ -227,10 +227,10 @@ class BuildChainServiceImplTest {
         givenParent()
         whenever(creator.create(any(), any(), any())) doReturn RESULT
         whenever(
-            teamcityClient.getProjectsWithLocatorAndFields(argThat { affectedProject?.id == "Typo" }, eq("project(id)")),
+            teamcityClient.getProjectsWithLocatorAndFields(argThat { affectedProject?.id == "Typo" }, eq("project(id,name,href,webUrl)")),
         ) doThrow feignException(404)
         whenever(
-            teamcityClient.getProjectsWithLocatorAndFields(argThat { affectedProject?.id == "Second" }, eq("project(id)")),
+            teamcityClient.getProjectsWithLocatorAndFields(argThat { affectedProject?.id == "Second" }, eq("project(id,name,href,webUrl)")),
         ) doReturn TeamcityProjects(projects = listOf(TeamcityProject(PARENT, PARENT, href = "", webUrl = "")))
 
         serviceAllowing(parents = listOf("Typo", "Second")).createBuildChain(REQUEST)
@@ -364,7 +364,7 @@ class BuildChainServiceImplTest {
             locator.firstValue.parameter!!.map { it.name to it.value },
         )
         assertTrue(locator.firstValue.parameter!!.all { it.matchType == PropertyLocator.MatchType.EQUALS })
-        assertEquals("project(id,parentProjectId,parameters(property(name,value,inherited)))", fields.firstValue)
+        assertEquals("project(id,name,href,webUrl,parentProjectId,parameters(property(name,value,inherited)))", fields.firstValue)
     }
 
     @Test
