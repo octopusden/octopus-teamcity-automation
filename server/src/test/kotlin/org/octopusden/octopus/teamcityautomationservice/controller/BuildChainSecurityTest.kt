@@ -10,6 +10,7 @@ import org.octopusden.cloud.commons.security.client.AuthServerClient
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainState
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainStateDTO
+import org.octopusden.octopus.teamcityautomationservice.config.PermissionEvaluator
 import org.octopusden.octopus.teamcityautomationservice.config.WebSecurityConfig
 import org.octopusden.octopus.teamcityautomationservice.service.BuildChainService
 import org.springframework.beans.factory.annotation.Autowired
@@ -25,9 +26,9 @@ import org.springframework.test.web.servlet.post
 import org.springframework.test.web.servlet.request.RequestPostProcessor
 import java.util.UUID
 
-/** The build-chain endpoints require a valid token, with the real security configuration. */
+/** The build-chain endpoints require a valid token carrying CREATE_BUILD_CHAINS, with the real security configuration. */
 @WebMvcTest(BuildChainController::class)
-@Import(WebSecurityConfig::class)
+@Import(WebSecurityConfig::class, PermissionEvaluator::class)
 @ActiveProfiles("test")
 class BuildChainSecurityTest {
     @Autowired
@@ -79,7 +80,29 @@ class BuildChainSecurityTest {
     }
 
     @Test
-    fun createWithAValidTokenReachesTheService() {
+    fun createWithoutThePermissionIsForbidden() {
+        create(unprivilegedJwt()).andExpect {
+            status { isForbidden() }
+            content { contentTypeCompatibleWith(MediaType.APPLICATION_JSON) }
+            jsonPath("$.errorCode") { value("FORBIDDEN") }
+            jsonPath("$.errorMessage") { value("Forbidden") }
+        }
+
+        verifyNoInteractions(buildChainService)
+    }
+
+    @Test
+    fun stateWithoutThePermissionIsForbidden() {
+        state(unprivilegedJwt()).andExpect {
+            status { isForbidden() }
+            jsonPath("$.errorCode") { value("FORBIDDEN") }
+        }
+
+        verifyNoInteractions(buildChainService)
+    }
+
+    @Test
+    fun createWithThePermissionReachesTheService() {
         whenever(buildChainService.createBuildChain(any())) doReturn BuildChainDTO("P_C", "P_C_10", null, null, "P_C_40")
 
         create(provisionerJwt()).andExpect { status { isCreated() } }
@@ -88,7 +111,7 @@ class BuildChainSecurityTest {
     }
 
     @Test
-    fun stateWithAValidTokenReachesTheService() {
+    fun stateWithThePermissionReachesTheService() {
         whenever(buildChainService.getBuildChainState(COMPONENT_ID, "1.0", "component")) doReturn
             BuildChainStateDTO("C_1_0", BuildChainState.ABSENT)
 

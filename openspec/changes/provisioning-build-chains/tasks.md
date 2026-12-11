@@ -70,7 +70,7 @@ integration tests and `ft` cases are added in the same group and run on TeamCity
 
 ## 12. Service: authentication
 
-- [ ] 12.1 Security copied from CRS (`octopus-security-common`, userinfo roles, `octopus-security.roles`),
+- [x] 12.1 Security copied from CRS (`octopus-security-common`, userinfo roles, `octopus-security.roles`),
       `CREATE_BUILD_CHAINS` on both endpoints, health open, JSON `401`/`403`; `auth-server.disabled` config for
       `ft` and dev
 - [ ] 12.2 Client sends a bearer token (log level `BASIC`); `ft` runs with `auth-server.disabled=true`

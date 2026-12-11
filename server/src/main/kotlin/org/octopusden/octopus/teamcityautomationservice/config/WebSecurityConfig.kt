@@ -107,13 +107,15 @@ class WebSecurityConfig(
     @Bean
     fun jsonAuthenticationEntryPoint(): AuthenticationEntryPoint =
         AuthenticationEntryPoint { _: HttpServletRequest, response: HttpServletResponse, _: AuthenticationException ->
-            writeJsonError(response, HttpServletResponse.SC_UNAUTHORIZED, TeamcityAutomationServiceErrorCode.UNAUTHORIZED, "Unauthorized")
+            val errorCode = TeamcityAutomationServiceErrorCode.UNAUTHORIZED
+            writeJsonError(response, HttpServletResponse.SC_UNAUTHORIZED, errorCode, errorCode.simpleMessage)
         }
 
     @Bean
     fun jsonAccessDeniedHandler(): AccessDeniedHandler =
         AccessDeniedHandler { _: HttpServletRequest, response: HttpServletResponse, _: AccessDeniedException ->
-            writeJsonError(response, HttpServletResponse.SC_FORBIDDEN, TeamcityAutomationServiceErrorCode.FORBIDDEN, "Forbidden")
+            val errorCode = TeamcityAutomationServiceErrorCode.FORBIDDEN
+            writeJsonError(response, HttpServletResponse.SC_FORBIDDEN, errorCode, errorCode.simpleMessage)
         }
 
     // The message is fixed: an exception message can quote the token or the decoder's reason.

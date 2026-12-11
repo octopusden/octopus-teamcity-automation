@@ -12,7 +12,7 @@ management:
         liveness:
           include: livenessState
 
-# The security library needs this key at startup; the permission is checked from the next change on.
+# The security library needs this key at startup; BuildChainController checks CREATE_BUILD_CHAINS.
 octopus-security:
   roles:
     ROLE_TEAMCITY_AUTOMATION_PROVISIONER:

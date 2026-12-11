@@ -16,6 +16,10 @@ teamcity:
 components-registry:
   url: http://localhost:4567
 
-# No Keycloak in dev.
+# No Keycloak in dev: the anonymous principal may create build chains.
 auth-server:
   disabled: true
+octopus-security:
+  roles:
+    ROLE_ANONYMOUS:
+      - CREATE_BUILD_CHAINS

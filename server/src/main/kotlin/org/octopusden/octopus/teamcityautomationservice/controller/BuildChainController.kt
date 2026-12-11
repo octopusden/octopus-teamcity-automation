@@ -7,6 +7,7 @@ import org.octopusden.octopus.teamcityautomationservice.client.common.dto.Create
 import org.octopusden.octopus.teamcityautomationservice.service.BuildChainService
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
+import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 import java.util.UUID
 
+@PreAuthorize("@permissionEvaluator.hasPermission('CREATE_BUILD_CHAINS')")
 @RestController
 @RequestMapping("rest/api/1/build-chains")
 class BuildChainController(

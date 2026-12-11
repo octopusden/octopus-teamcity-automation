@@ -34,6 +34,7 @@ import org.octopusden.octopus.teamcityautomationservice.client.common.exception.
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.UnsupportedComponentException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.UpstreamException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.ValidationException
+import org.octopusden.octopus.teamcityautomationservice.config.PermissionEvaluator
 import org.octopusden.octopus.teamcityautomationservice.config.WebSecurityConfig
 import org.octopusden.octopus.teamcityautomationservice.service.BuildChainService
 import org.slf4j.LoggerFactory
@@ -50,7 +51,7 @@ import org.springframework.test.web.servlet.post
 import java.util.UUID
 
 @WebMvcTest(BuildChainController::class)
-@Import(WebSecurityConfig::class)
+@Import(WebSecurityConfig::class, PermissionEvaluator::class)
 @ActiveProfiles("test")
 class BuildChainControllerTest {
     @Autowired
