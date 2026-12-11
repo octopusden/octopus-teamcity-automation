@@ -129,9 +129,10 @@ class BuildChainServiceImpl(
         minorVersion: String,
         component: String,
     ): BuildChainStateDTO {
-        log.info("Read the state of the build chain for '{}' {}", component, minorVersion)
         requireValidMinorVersion(minorVersion)
         val projectId = fixedProjectId(componentId, minorVersion)
+        // The id only: it is built from a UUID and a checked minor version, while `component` is unchecked caller input.
+        log.info("Read the state of build chain {}", projectId)
         val call = Call(component, minorVersion, projectId, null, servers)
 
         val project = getProjectAtFixedId(call)
