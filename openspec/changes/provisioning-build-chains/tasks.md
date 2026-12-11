@@ -77,7 +77,7 @@ integration tests and `ft` cases are added in the same group and run on TeamCity
 
 ## 13. Service: allow-lists
 
-- [ ] 13.1 `allowed-parent-projects` and `allowed-templates`, checked before CRS or TeamCity. `ft` cases
+- [x] 13.1 `allowed-parent-projects` and `allowed-templates`, checked before CRS or TeamCity. `ft` cases
 
 ## 14. Docs
 

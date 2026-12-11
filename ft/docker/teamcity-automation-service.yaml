@@ -13,6 +13,13 @@ octopus-security:
     ROLE_ANONYMOUS:
       - CREATE_BUILD_CHAINS
 
+# The parents the ft creates chains under; UnknownParent only for the not-found case. No extra stage uses a
+# template, so allowed-templates stays empty.
+build-chains:
+  allowed-parent-projects:
+    - TestTeamcityAutomation
+    - UnknownParent
+
 logging:
   # Read back by the ft through /actuator/logfile to prove no credential reaches the log.
   file:

@@ -88,7 +88,7 @@ octopus-security:
   roles:
     ROLE_TEAMCITY_AUTOMATION_PROVISIONER: [CREATE_BUILD_CHAINS]
 build-chains:
-  allowed-parent-projects: [ ... ]   # exact ids; empty allows nothing
+  allowed-parent-projects: [ ... ]   # these projects and every project below them; empty allows nothing
   allowed-templates: [ ... ]         # for extra stages; BuildChainConfig templates always allowed
   default-branch-spec: "+:<default>"
 ```
@@ -103,6 +103,10 @@ this service follows it too):
   roles come from Keycloak's userinfo endpoint (`UserInfoGrantedAuthoritiesConverter`) and are mapped to
   permissions through `octopus-security.roles`.
 - One permission, `CREATE_BUILD_CHAINS`, for both endpoints, checked with method security.
+- A parent is allowed when it is a listed project or lies anywhere below one, so a deployment that lets
+  chains go under any project lists its root (e.g. `RDDepartment`) and new projects need no config change.
+  ADR-025 only asks for a per-environment list; subtrees are this design's reading. It costs one TeamCity
+  read per listed root (`affectedProject` locator), made only when the parent is not listed itself.
 - No or invalid token: `401`. No permission, or a parent or template not allowed: `403`, checked before
   CRS or TeamCity is called. Both as the service's `ErrorResponse`. Health stays open.
 - The service needs Keycloak at startup (OIDC discovery) and calls its userinfo endpoint per request.

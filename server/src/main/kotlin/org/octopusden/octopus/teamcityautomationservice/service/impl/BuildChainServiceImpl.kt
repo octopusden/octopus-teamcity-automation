@@ -1,6 +1,7 @@
 package org.octopusden.octopus.teamcityautomationservice.service.impl
 
 import feign.FeignException
+import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainConfig
 import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainCreator
 import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainException
 import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainRequest
@@ -28,6 +29,7 @@ import org.octopusden.octopus.teamcityautomationservice.client.common.exception.
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.UnsupportedComponentException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.UpstreamException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.ValidationException
+import org.octopusden.octopus.teamcityautomationservice.config.BuildChainsProperties
 import org.octopusden.octopus.teamcityautomationservice.config.ComponentsRegistryProperties
 import org.octopusden.octopus.teamcityautomationservice.config.TeamcityProperties
 import org.octopusden.octopus.teamcityautomationservice.service.BuildChainService
@@ -45,6 +47,8 @@ import org.octopusden.octopus.components.registry.core.exceptions.NotFoundExcept
 class BuildChainServiceImpl(
     private val teamcityClient: TeamcityClient,
     private val buildChainCreator: BuildChainCreator,
+    buildChainConfig: BuildChainConfig,
+    private val buildChainsProperties: BuildChainsProperties,
     teamcityProperties: TeamcityProperties,
     componentsRegistryProperties: ComponentsRegistryProperties,
 ) : BuildChainService {
@@ -52,6 +56,10 @@ class BuildChainServiceImpl(
         baseUrlOf(teamcityProperties.url, "teamcity.url"),
         baseUrlOf(componentsRegistryProperties.url, "components-registry.url"),
     )
+
+    private val allowedTemplates = buildChainsProperties.allowedTemplates + with(buildChainConfig) {
+        listOf(gradleCompileTemplate, mavenCompileTemplate, rcTemplate, checklistTemplate, releaseTemplate)
+    }
 
     // Whatever fails after the pre-flight, the caller must learn what is left in TeamCity.
     @Suppress("TooGenericExceptionCaught")
@@ -70,6 +78,7 @@ class BuildChainServiceImpl(
             request.parentProjectId,
             servers,
         )
+        requireAllowed(request, call)
 
         // Before any mutation: proves the credentials and the parent, and refuses a re-run.
         val parentProject = getParentProject(request.parentProjectId, call)
@@ -176,6 +185,42 @@ class BuildChainServiceImpl(
             )
         } catch (e: IllegalArgumentException) {
             throw ValidationException(e.message.orEmpty(), e)
+        }
+    }
+
+    // Before CRS is read and before anything is created.
+    private fun requireAllowed(
+        request: CreateBuildChainRequest,
+        call: Call,
+    ) {
+        if (!isAllowedParent(request.parentProjectId, call)) {
+            throw ForbiddenException("Chains may not be created under project '${request.parentProjectId}'")
+        }
+        request.extraStages.mapNotNull { it.template }.firstOrNull { it !in allowedTemplates }?.let {
+            throw ForbiddenException("Template '$it' may not be used by an extra stage")
+        }
+    }
+
+    /** A listed project, or one below a listed project: TeamCity is asked only when the parent itself is not listed. */
+    private fun isAllowedParent(
+        parentProjectId: String,
+        call: Call,
+    ): Boolean {
+        val roots = buildChainsProperties.allowedParentProjects
+        if (parentProjectId in roots) {
+            return true
+        }
+        return roots.any { root ->
+            try {
+                val locator = ProjectLocator(id = parentProjectId, affectedProject = ProjectLocator(id = root))
+                teamcityClient.getProjectsWithLocatorAndFields(locator, "project(id)").projects.isNotEmpty()
+            } catch (e: FeignException.NotFound) {
+                // TeamCity answers 404 only when the root itself is missing: a misconfigured root must not hide the others.
+                log.warn("Allowed parent project '{}' does not exist in TeamCity", root)
+                false
+            } catch (e: FeignException) {
+                throw toServiceException(e, call)
+            }
         }
     }
 

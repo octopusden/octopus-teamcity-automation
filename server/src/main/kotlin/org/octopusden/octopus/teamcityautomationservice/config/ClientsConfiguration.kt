@@ -33,10 +33,14 @@ class ClientsConfiguration {
             },
         )
 
+    /** Shared with the service, which allows the templates of this config without listing them. */
+    @Bean
+    fun buildChainConfig(properties: BuildChainsProperties) = BuildChainConfig(defaultBranchSpec = properties.defaultBranchSpec)
+
     @Bean
     fun buildChainCreator(
         teamcityClient: TeamcityClient,
         componentsRegistryClient: ComponentsRegistryServiceClient,
-        properties: BuildChainsProperties,
-    ) = BuildChainCreator(teamcityClient, componentsRegistryClient, BuildChainConfig(defaultBranchSpec = properties.defaultBranchSpec))
+        buildChainConfig: BuildChainConfig,
+    ) = BuildChainCreator(teamcityClient, componentsRegistryClient, buildChainConfig)
 }

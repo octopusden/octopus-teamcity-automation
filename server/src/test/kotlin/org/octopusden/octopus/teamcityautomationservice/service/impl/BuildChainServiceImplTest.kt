@@ -15,6 +15,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.NullAndEmptySource
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.kotlin.any
+import org.mockito.kotlin.argThat
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
@@ -26,6 +27,7 @@ import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
+import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainConfig
 import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainCreator
 import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainRequest
 import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainResult
@@ -58,6 +60,7 @@ import org.octopusden.octopus.teamcityautomationservice.client.common.exception.
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.UnsupportedComponentException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.UpstreamException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.ValidationException
+import org.octopusden.octopus.teamcityautomationservice.config.BuildChainsProperties
 import org.octopusden.octopus.teamcityautomationservice.config.ComponentsRegistryProperties
 import org.octopusden.octopus.teamcityautomationservice.config.TeamcityProperties
 import java.util.UUID
@@ -68,7 +71,19 @@ import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityPropert
 class BuildChainServiceImplTest {
     private val teamcityClient = mock<TeamcityClient>()
     private val creator = mock<BuildChainCreator>()
-    private val service = BuildChainServiceImpl(teamcityClient, creator, TEAMCITY_PROPERTIES, REGISTRY_PROPERTIES)
+    private val service = serviceAllowing()
+
+    private fun serviceAllowing(
+        parents: List<String> = listOf(PARENT),
+        templates: List<String> = listOf("UatTemplate"),
+    ) = BuildChainServiceImpl(
+        teamcityClient,
+        creator,
+        BuildChainConfig(),
+        BuildChainsProperties(allowedParentProjects = parents, allowedTemplates = templates),
+        TEAMCITY_PROPERTIES,
+        REGISTRY_PROPERTIES,
+    )
 
     @Test
     fun createsChainWithTheRequestInputs() {
@@ -138,6 +153,137 @@ class BuildChainServiceImplTest {
 
         assertEquals("stageOrder has RELEASE before RC", e.message)
         verifyNoInteractions(teamcityClient, creator)
+    }
+
+    @Test
+    fun refusesAParentThatIsNotAllowedBeforeReadingAnything() {
+        givenSearchFinds()
+
+        val e = assertThrows<ForbiddenException> { service.createBuildChain(REQUEST.copy(parentProjectId = "Other")) }
+
+        assertEquals("Chains may not be created under project 'Other'", e.message)
+        verify(teamcityClient, never()).getProject(any<ProjectLocator>())
+        verifyNoInteractions(creator)
+    }
+
+    @Test
+    fun allowsAListedParentWithoutAskingTeamcity() {
+        givenParent()
+        whenever(creator.create(any(), any(), any())) doReturn RESULT
+
+        service.createBuildChain(REQUEST)
+
+        verify(teamcityClient, never()).getProjectsWithLocatorAndFields(
+            argThat { affectedProject != null },
+            any(),
+        )
+    }
+
+    @Test
+    fun allowsAParentBelowAListedProject() {
+        givenParent()
+        whenever(creator.create(any(), any(), any())) doReturn RESULT
+        val locator = argumentCaptor<ProjectLocator>()
+        whenever(teamcityClient.getProjectsWithLocatorAndFields(locator.capture(), eq("project(id)"))) doReturn
+            TeamcityProjects(projects = listOf(TeamcityProject("Deep", "Deep", href = "", webUrl = "")))
+
+        serviceAllowing(parents = listOf("Root")).createBuildChain(REQUEST)
+
+        assertEquals(PARENT, locator.firstValue.id)
+        assertEquals("Root", locator.firstValue.affectedProject!!.id)
+        verify(creator).create(any(), any(), any())
+    }
+
+    @Test
+    fun refusesAParentBelowNoListedProject() {
+        givenSearchFinds()
+
+        val e = assertThrows<ForbiddenException> {
+            serviceAllowing(parents = listOf("Root")).createBuildChain(REQUEST)
+        }
+
+        assertEquals("Chains may not be created under project '$PARENT'", e.message)
+        verifyNoInteractions(creator)
+    }
+
+    @Test
+    fun allowsAParentBelowTheSecondListedProject() {
+        givenParent()
+        whenever(creator.create(any(), any(), any())) doReturn RESULT
+        whenever(
+            teamcityClient.getProjectsWithLocatorAndFields(argThat { affectedProject?.id == "First" }, eq("project(id)")),
+        ) doReturn TeamcityProjects(projects = emptyList())
+        whenever(
+            teamcityClient.getProjectsWithLocatorAndFields(argThat { affectedProject?.id == "Second" }, eq("project(id)")),
+        ) doReturn TeamcityProjects(projects = listOf(TeamcityProject(PARENT, PARENT, href = "", webUrl = "")))
+
+        serviceAllowing(parents = listOf("First", "Second")).createBuildChain(REQUEST)
+
+        verify(creator).create(any(), any(), any())
+    }
+
+    @Test
+    fun skipsAListedProjectThatDoesNotExistInTeamcity() {
+        givenParent()
+        whenever(creator.create(any(), any(), any())) doReturn RESULT
+        whenever(
+            teamcityClient.getProjectsWithLocatorAndFields(argThat { affectedProject?.id == "Typo" }, eq("project(id)")),
+        ) doThrow feignException(404)
+        whenever(
+            teamcityClient.getProjectsWithLocatorAndFields(argThat { affectedProject?.id == "Second" }, eq("project(id)")),
+        ) doReturn TeamcityProjects(projects = listOf(TeamcityProject(PARENT, PARENT, href = "", webUrl = "")))
+
+        serviceAllowing(parents = listOf("Typo", "Second")).createBuildChain(REQUEST)
+
+        verify(creator).create(any(), any(), any())
+    }
+
+    @Test
+    fun refusesAParentWhenTheOnlyListedProjectDoesNotExist() {
+        whenever(teamcityClient.getProjectsWithLocatorAndFields(any(), any())) doThrow feignException(404)
+
+        val e = assertThrows<ForbiddenException> { serviceAllowing(parents = listOf("Typo")).createBuildChain(REQUEST) }
+
+        assertEquals("Chains may not be created under project '$PARENT'", e.message)
+        verifyNoInteractions(creator)
+    }
+
+    @Test
+    fun mapsFailedParentCheckToUpstream() {
+        whenever(teamcityClient.getProjectsWithLocatorAndFields(any(), any())) doThrow feignException(500)
+
+        val e = assertThrows<UpstreamException> { serviceAllowing(parents = listOf("Root")).createBuildChain(REQUEST) }
+
+        assertEquals("TeamCity answered HTTP 500", e.message)
+        verifyNoInteractions(creator)
+    }
+
+    @Test
+    fun allowsNoParentWhenNoneIsConfigured() {
+        assertThrows<ForbiddenException> { serviceAllowing(parents = emptyList()).createBuildChain(REQUEST) }
+
+        verifyNoInteractions(teamcityClient, creator)
+    }
+
+    @Test
+    fun refusesATemplateThatIsNotAllowedBeforeReadingAnything() {
+        val e = assertThrows<ForbiddenException> {
+            service.createBuildChain(REQUEST.copy(extraStages = listOf(ExtraStageDTO("UAT", "OtherTemplate"))))
+        }
+
+        assertEquals("Template 'OtherTemplate' may not be used by an extra stage", e.message)
+        verifyNoInteractions(teamcityClient, creator)
+    }
+
+    @Test
+    fun allowsATemplateOfTheServicesOwnConfigWithoutListingIt() {
+        givenParent()
+        whenever(creator.create(any(), any(), any())) doReturn RESULT
+
+        serviceAllowing(templates = emptyList())
+            .createBuildChain(REQUEST.copy(extraStages = listOf(ExtraStageDTO("Again", BuildChainConfig.DEFAULT_RELEASE_TEMPLATE))))
+
+        verify(creator).create(any(), any(), any())
     }
 
     @Test
@@ -388,6 +534,8 @@ class BuildChainServiceImplTest {
         val nested = BuildChainServiceImpl(
             teamcityClient,
             creator,
+            BuildChainConfig(),
+            BuildChainsProperties(allowedParentProjects = listOf(PARENT)),
             TeamcityProperties("http://host/teamcity", USERNAME, PASSWORD),
             ComponentsRegistryProperties("http://host"),
         )

@@ -33,6 +33,7 @@ import org.octopusden.octopus.teamcityautomationservice.client.common.dto.Create
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.ExtraStageDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.OlderChainDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.AlreadyExistsException
+import org.octopusden.octopus.teamcityautomationservice.client.common.exception.ForbiddenException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.NotFoundException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.PartiallyCreatedException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.UnsupportedComponentException
@@ -424,6 +425,31 @@ class BuildChainFuncTest {
         }
 
         Assertions.assertEquals("TeamCity project 'UnknownParent' not found", e.message)
+    }
+
+    /** The ft allows only TestTeamcityAutomation and UnknownParent. */
+    @ParameterizedTest
+    @MethodSource("servers")
+    fun refusesAParentThatIsNotAllowedWithoutCreatingAnything(server: TeamcityServer) {
+        server.resetParentProject()
+
+        Assertions.assertThrows(ForbiddenException::class.java) {
+            server.service.createBuildChain(request("ee-component", parentProjectId = "NotAllowedParent"))
+        }
+
+        server.assertNoProject(projectIdOf("ee-component"))
+    }
+
+    @ParameterizedTest
+    @MethodSource("servers")
+    fun refusesAnExtraStageTemplateThatIsNotAllowedWithoutCreatingAnything(server: TeamcityServer) {
+        server.resetParentProject()
+
+        Assertions.assertThrows(ForbiddenException::class.java) {
+            server.service.createBuildChain(request("ee-component", extraStages = listOf(ExtraStageDTO("UAT", "NotAllowedTemplate"))))
+        }
+
+        server.assertNoProject(projectIdOf("ee-component"))
     }
 
     /** Without the release template, creation fails after the project and the first configurations exist. */

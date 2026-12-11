@@ -26,9 +26,10 @@ The request SHALL NOT be able to choose any of them.
 
 The build-chain endpoints SHALL need a valid Keycloak bearer token whose roles map to
 `CREATE_BUILD_CHAINS` through `octopus-security.roles`. The parent project SHALL be on
-`build-chains.allowed-parent-projects`, and every extra-stage template on `build-chains.allowed-templates`
-or among the service's `BuildChainConfig` templates. An empty list SHALL allow nothing. These checks
-SHALL run before CRS or TeamCity is called. Health endpoints SHALL stay open. The caller's roles SHALL
+`build-chains.allowed-parent-projects` or lie below a project listed there, and every extra-stage
+template on `build-chains.allowed-templates` or among the service's `BuildChainConfig` templates. An
+empty list SHALL allow nothing. These checks SHALL run before CRS is called and before anything is
+created in TeamCity. Health endpoints SHALL stay open. The caller's roles SHALL
 be read from Keycloak's userinfo endpoint, as components-registry-service does.
 
 #### Scenario: No token
@@ -41,9 +42,15 @@ be read from Keycloak's userinfo endpoint, as components-registry-service does.
 - **WHEN** the token's roles do not map to `CREATE_BUILD_CHAINS`
 - **THEN** the service answers `403` with code `FORBIDDEN` and nothing is created
 
+#### Scenario: Parent below a listed project
+
+- **WHEN** `RDDepartment` is listed and the parent is a project anywhere below it
+- **THEN** the parent is allowed
+
 #### Scenario: Parent or template not allowed
 
-- **WHEN** the parent, or an extra stage's template, is not on its list
+- **WHEN** the parent is neither listed nor below a listed project, or an extra stage's template is not on
+  its list
 - **THEN** the service answers `403` with code `FORBIDDEN` naming it, and nothing is created
 
 ### Requirement: A chain has a fixed project id
