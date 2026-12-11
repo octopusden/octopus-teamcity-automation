@@ -40,11 +40,14 @@ class ClassicTeamcityAutomationServiceClientTest {
     private var receivedBody = ""
     private var receivedMethod = ""
     private var receivedUri = ""
+    private var receivedAuthorization = ""
+    private var tokenCalls = 0
 
     private val server = HttpServer.create(InetSocketAddress("localhost", 0), 0).apply {
         createContext("/rest/api/1/build-chains") { exchange ->
             receivedMethod = exchange.requestMethod
             receivedUri = exchange.requestURI.toString()
+            receivedAuthorization = exchange.requestHeaders.getFirst("Authorization").orEmpty()
             receivedBody = exchange.requestBody.bufferedReader().readText()
             val bytes = responseBody.toByteArray()
             exchange.responseHeaders.add("Content-Type", contentType)
@@ -61,6 +64,8 @@ class ClassicTeamcityAutomationServiceClientTest {
             override fun getConnectTimeoutInMillis() = 5_000
 
             override fun getReadTimeoutInMillis() = 5_000
+
+            override fun getBearerToken() = "token-${++tokenCalls}"
         },
     )
 
@@ -85,6 +90,21 @@ class ClassicTeamcityAutomationServiceClientTest {
         assertTrue(receivedBody.contains(""""createChecklist":true"""))
         assertTrue(receivedBody.contains(""""extraStages":[{"name":"UAT","template":null,"checkout":"COMPILE","parametersFrom":{}}]"""))
         assertTrue(receivedBody.contains(""""stageOrder":["COMPILE","UAT","RC","RELEASE"]"""))
+    }
+
+    @Test
+    fun sendsAFreshBearerTokenWithEveryRequest() {
+        responseBody = """{"projectId":"P_C","compileBuildTypeId":"P_C_10","rcBuildTypeId":null,""" +
+            """"checklistBuildTypeId":null,"releaseBuildTypeId":"P_C_40","extraStageBuildTypeIds":[]}"""
+
+        client.createBuildChain(REQUEST)
+        assertEquals("Bearer token-1", receivedAuthorization)
+
+        status = 200
+        responseBody = """{"projectId":"C_1_0","state":"ABSENT","parentProjectId":null,"marker":null,"olderChains":[]}"""
+        client.getBuildChainState(COMPONENT_ID, "1.0", "component")
+        assertEquals("Bearer token-2", receivedAuthorization)
+        assertEquals(2, tokenCalls)
     }
 
     @Test
