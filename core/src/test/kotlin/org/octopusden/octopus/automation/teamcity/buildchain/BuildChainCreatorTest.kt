@@ -391,7 +391,7 @@ class BuildChainCreatorTest {
         )
 
         val projectId = result.projectId
-        Assertions.assertEquals(listOf("${projectId}_20DeployToQaManual", "${projectId}_30Uat"), result.extraStageBuildTypeIds)
+        Assertions.assertEquals(listOf("${projectId}_20DeployToQaManual", "${projectId}_30uat"), result.extraStageBuildTypeIds)
         val (qa, uat) = result.extraStageBuildTypeIds
         Assertions.assertEquals("${projectId}_40ReleaseCandidateManual", result.rcBuildTypeId)
         Assertions.assertEquals("${projectId}_50ReleaseChecklistValidationManual", result.checklistBuildTypeId)
@@ -431,7 +431,7 @@ class BuildChainCreatorTest {
         )
 
         val projectId = result.projectId
-        Assertions.assertEquals(listOf("${projectId}_20DeployToQaManual", "${projectId}_30Uat"), result.extraStageBuildTypeIds)
+        Assertions.assertEquals(listOf("${projectId}_20DeployToQaManual", "${projectId}_30uat"), result.extraStageBuildTypeIds)
         Assertions.assertEquals("${projectId}_40ReleaseCandidateManual", result.rcBuildTypeId)
         Assertions.assertEquals("${projectId}_50ReleaseChecklistValidationManual", result.checklistBuildTypeId)
         Assertions.assertEquals("${projectId}_60ReleaseManual", result.releaseBuildTypeId)
