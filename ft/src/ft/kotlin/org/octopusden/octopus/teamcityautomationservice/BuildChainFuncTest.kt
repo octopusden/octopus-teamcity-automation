@@ -99,6 +99,7 @@ class BuildChainFuncTest {
         )
         val tc = server.client
         Assertions.assertEquals(PARENT_PROJECT, tc.getProject(projectId).parentProjectId)
+        Assertions.assertEquals("ee-component 1.0", tc.getProject(projectId).name)
         Assertions.assertEquals(
             "octopus-provisioning:v1 componentId=${componentIdOf("ee-component")} minorVersion=1.0 " +
                 "parentProjectId=$PARENT_PROJECT provisioningConfiguration=test@1 state=complete",

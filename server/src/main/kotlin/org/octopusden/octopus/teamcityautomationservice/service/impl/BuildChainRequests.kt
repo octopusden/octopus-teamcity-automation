@@ -24,6 +24,12 @@ internal fun fixedProjectId(
     minorVersion: String,
 ) = "C_${componentId.toString().replace("-", "")}_${minorVersion.replace(".", "_")}"
 
+// TeamCity requires unique names among sibling projects, so each minor version line gets its own name.
+internal fun projectName(
+    component: String,
+    minorVersion: String,
+) = "$component $minorVersion"
+
 internal fun CreateBuildChainRequest.toBuildChainRequest(): BuildChainRequest {
     requireValidMinorVersion(minorVersion)
     return try {
@@ -34,6 +40,7 @@ internal fun CreateBuildChainRequest.toBuildChainRequest(): BuildChainRequest {
             createChecklist,
             createRcForce,
             projectId = fixedProjectId(componentId, minorVersion),
+            projectName = projectName(component, minorVersion),
             branchSpec = branchSpec,
             extraStages = extraStages.map {
                 ExtraStage(

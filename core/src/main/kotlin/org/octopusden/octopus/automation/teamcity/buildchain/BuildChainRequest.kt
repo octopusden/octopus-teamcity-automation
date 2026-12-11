@@ -10,6 +10,8 @@ data class BuildChainRequest(
     val createRcForce: Boolean = false,
     /** The id of the component's project; TeamCity generates one when null. */
     val projectId: String? = null,
+    /** The name of the component's project, which must be unique among its siblings; the component name when null. */
+    val projectName: String? = null,
     /** The branch spec of every VCS root; [BuildChainConfig.defaultBranchSpec] when null. */
     val branchSpec: String? = null,
     /** Created in list order after Compile, unless [stageOrder] places them elsewhere. */

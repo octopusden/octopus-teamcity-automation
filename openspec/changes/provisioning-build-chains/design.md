@@ -59,7 +59,7 @@ an older chain (own `COMPONENT_NAME` = `component` and `PROJECT_VERSION` = `mino
 | nothing | create, `201` |
 | a project at the fixed id | `409 ALREADY_EXISTS`, reason `FIXED_ID_TAKEN`, its id |
 | an older chain | `409 ALREADY_EXISTS`, reason `OLDER_CHAIN`, its id |
-| a sibling with the component's name | `409 ALREADY_EXISTS`, as today |
+| a sibling named `<component> <minorVersion>` | `409 ALREADY_EXISTS`, no reason, its id |
 
 The create does not decide whether a project at the fixed id is "done" or a conflict. The provisioning
 service reads the state first (ADR-025: read, then write), and compares the parent and marker itself,

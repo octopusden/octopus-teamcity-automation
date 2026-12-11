@@ -97,7 +97,17 @@ class BuildChainServiceImplTest {
             dto,
         )
         verify(creator).create(
-            eq(BuildChainRequest(PARENT, COMPONENT, "1.0", createChecklist = false, createRcForce = true, projectId = FIXED_PROJECT_ID)),
+            eq(
+                BuildChainRequest(
+                    PARENT,
+                    COMPONENT,
+                    "1.0",
+                    createChecklist = false,
+                    createRcForce = true,
+                    projectId = FIXED_PROJECT_ID,
+                    projectName = "$COMPONENT 1.0",
+                ),
+            ),
             eq(parent()),
             any(),
         )
@@ -132,6 +142,7 @@ class BuildChainServiceImplTest {
                     createChecklist = false,
                     createRcForce = true,
                     projectId = FIXED_PROJECT_ID,
+                    projectName = "$COMPONENT 1.0",
                     branchSpec = "+:refs/heads/*",
                     extraStages = listOf(
                         ExtraStage("UAT", "UatTemplate", CoreStageCheckout.COMPILE, mapOf("COMPILE" to listOf("BUILD_VERSION"))),
@@ -288,13 +299,24 @@ class BuildChainServiceImplTest {
 
     @Test
     fun refusesExistingProjectBeforeCreatingAnything() {
-        givenParent(TeamcityProject(PROJECT_ID, COMPONENT, href = "", webUrl = ""))
+        givenParent(TeamcityProject(PROJECT_ID, "$COMPONENT 1.0", href = "", webUrl = ""))
 
         val e = assertThrows<AlreadyExistsException> { service.createBuildChain(REQUEST) }
 
         assertEquals(PROJECT_ID, e.projectId)
-        assertTrue(e.message!!.contains("Delete it in TeamCity"))
+        assertTrue(e.message!!.contains("A project named '$COMPONENT 1.0' already exists under '$PARENT' as '$PROJECT_ID'"))
         verify(creator, never()).create(any(), any(), any())
+    }
+
+    @Test
+    fun aSiblingNamedOnlyAfterTheComponentDoesNotBlockANewVersionLine() {
+        givenParent(TeamcityProject(PROJECT_ID, COMPONENT, href = "", webUrl = ""))
+        whenever(creator.create(any(), any(), any())) doReturn
+            BuildChainResult(FIXED_PROJECT_ID, "${FIXED_PROJECT_ID}_10", null, null, "${FIXED_PROJECT_ID}_40")
+
+        service.createBuildChain(REQUEST)
+
+        verify(creator).create(any(), any(), any())
     }
 
     @Test

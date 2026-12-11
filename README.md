@@ -105,6 +105,7 @@ and an account of what exists after a failure.
 | `extraStages` | Build configurations created between Compile and the end. `name` is required; `template` is a TeamCity template (the stage is empty without one); `checkout` is `COMPILE` (the stage gets Compile's VCS roots) or `NONE` (the default); `parametersFrom` maps `COMPILE`, `RC` or `RELEASE` to parameter names that are set on the stage to that stage's value |
 | `stageOrder` | The whole line: `COMPILE`, `RC`, `RELEASE` and every extra stage name, each once. Without it the extra stages follow Compile in list order |
 
+The project is named `<component> <minorVersion>`, because sibling project names are unique in TeamCity.
 The chain's project id is fixed by the request: `C_<componentId without hyphens>_<minorVersion with . replaced by _>`,
 for the request above `C_123e4567e89b12d3a456426614174000_1_0`. Calling twice for the same component and
 minor version can therefore never create two chains.
@@ -186,7 +187,7 @@ Errors carry `errorCode` and `errorMessage`:
 | 401 | `UNAUTHORIZED` | No token, or an invalid one |
 | 403 | `FORBIDDEN` | The token lacks `CREATE_BUILD_CHAINS`; the parent project is not under `build-chains.allowed-parent-projects`; an extra stage's template is not allowed; or the service's TeamCity account lacks a permission under the parent project (the message names the project) |
 | 404 | `NOT_FOUND` | The parent project, the component or its version does not exist |
-| 409 | `ALREADY_EXISTS` | `projectId` names the project in the way. With `reason` `FIXED_ID_TAKEN` a project exists at the chain's fixed id; with `OLDER_CHAIN` a chain made before ids were fixed has the same component and minor version. Without a `reason`, the component's project already exists under the parent. Nothing is changed: delete the project in TeamCity to create the chain again |
+| 409 | `ALREADY_EXISTS` | `projectId` names the project in the way. With `reason` `FIXED_ID_TAKEN` a project exists at the chain's fixed id; with `OLDER_CHAIN` a chain made before ids were fixed has the same component and minor version. Without a `reason`, a project named `<component> <minorVersion>` already exists under the parent. Nothing is changed |
 | 422 | `UNSUPPORTED_COMPONENT` | The build system or the VCS roots cannot be turned into a chain; an extra stage's template does not exist; or an extra stage takes `RC` values from a component that has no RC |
 | 502 | `PARTIALLY_CREATED` | Creation failed after the project was created; `projectId` and `buildTypeIds` name what exists. Delete the project before trying again |
 | 409 | `ALREADY_EXISTS` | Another request created the same project while this one ran; `projectId` names it and this request created nothing |

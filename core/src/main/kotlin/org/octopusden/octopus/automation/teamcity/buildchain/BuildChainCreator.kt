@@ -80,7 +80,7 @@ class BuildChainCreator(
             .createProject(
                 TeamcityCreateProject(
                     id = request.projectId,
-                    name = componentName,
+                    name = request.projectName ?: componentName,
                     parentProject = TeamcityLinkProject(id = parentProject.id),
                 ),
             ).also(onProjectCreated)

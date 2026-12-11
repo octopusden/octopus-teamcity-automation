@@ -91,10 +91,10 @@ class BuildChainServiceImpl(
                 ConflictReason.OLDER_CHAIN,
             )
         }
-        parentProject.findChild(request.component)?.let { existing ->
+        val projectName = projectName(request.component, request.minorVersion)
+        parentProject.findChild(projectName)?.let { existing ->
             throw AlreadyExistsException(
-                "Project '${request.component}' already exists under '${request.parentProjectId}' as '${existing.id}'. " +
-                    "Delete it in TeamCity to create the chain again",
+                "A project named '$projectName' already exists under '${request.parentProjectId}' as '${existing.id}'",
                 existing.id,
             )
         }

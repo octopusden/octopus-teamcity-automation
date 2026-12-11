@@ -74,6 +74,7 @@ class BuildChainCreatorTest {
         createChecklist: Boolean = true,
         createRcForce: Boolean = false,
         projectId: String? = null,
+        projectName: String? = null,
         branchSpec: String? = null,
         extraStages: List<ExtraStage> = emptyList(),
         stageOrder: List<String>? = null,
@@ -84,6 +85,7 @@ class BuildChainCreatorTest {
         createChecklist,
         createRcForce,
         projectId,
+        projectName,
         branchSpec,
         extraStages,
         stageOrder,
@@ -112,6 +114,17 @@ class BuildChainCreatorTest {
 
         Assertions.assertEquals("C_abc_1_2", result.projectId)
         Assertions.assertEquals("ee-component", client.getProject("C_abc_1_2").name)
+    }
+
+    @ParameterizedTest
+    @MethodSource("servers")
+    fun usesTheGivenProjectName(server: Server) {
+        val client = teamcityClient(server)
+        resetParentProject(client, server)
+
+        val result = creator(client).create(request("ee-component", projectId = "C_abc_1_2", projectName = "ee-component 1.0"))
+
+        Assertions.assertEquals("ee-component 1.0", client.getProject(result.projectId).name)
     }
 
     @ParameterizedTest

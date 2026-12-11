@@ -58,7 +58,8 @@ be read from Keycloak's userinfo endpoint, as components-registry-service does.
 A create request SHALL carry `componentId` (a UUID) and `provisioningConfiguration`, an opaque string
 that is not blank and has no whitespace.
 The project SHALL be created with the id
-`C_<componentId without hyphens>_<minorVersion with "." replaced by "_">` and the component's name. A
+`C_<componentId without hyphens>_<minorVersion with "." replaced by "_">` and the name `<component> <minorVersion>`, so that a second version line of a component fits under the
+same parent (sibling project names are unique in TeamCity). A
 `minorVersion` with any character other than a letter, digit or `.` SHALL be rejected with `400`.
 
 #### Scenario: Fixed id
