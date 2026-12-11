@@ -147,6 +147,10 @@ Compile → Deploy to QA → UAT → RC → Deploy to Staging → Release
   stages around it.
 - **Stages are created in line order** and numbered with the rest, so the numbers read top-down. RC is
   followed by Checklist in the numbering, as today.
+- **Stages before Compile** are allowed (`["License Check", "COMPILE", "RC", "RELEASE"]`). The first
+  stage has no dependency and Compile depends on the last stage before it. Compile keeps `[1.0]` in every case (its build
+  type id is derived from the name); stages before it are `[0.1]`, `[0.2]`, ... and the rest continue `[2.0]`, `[3.0]`, ...
+  Side effect: Compile's VCS trigger now runs the stages before it first, so they delay every build.
 - **`parametersFrom`** maps a built-in stage (`COMPILE` or `RC`) to parameter names; each is set
   on the stage as `%dep.<that stage's id>.<name>%`. The source must come earlier in the line, so it is
   upstream through the snapshot dependencies, and must exist for this component (asking for `RC` values
@@ -164,7 +168,7 @@ Compile → Deploy to QA → UAT → RC → Deploy to Staging → Release
 - **Checked before anything is created.** The shape is checked by `BuildChainRequest` itself, like its
   other fields (`IllegalArgumentException`, which the service answers `400`):
   - extra stage names not blank, trimmed, unique, and not `COMPILE`, `RC` or `RELEASE`;
-  - `stageOrder` has `COMPILE` first, `RC` and `RELEASE` once each with `RC` before `RELEASE`, `RELEASE` last, and every
+  - `stageOrder` has `COMPILE`, `RC` and `RELEASE` once each with `COMPILE` before `RC`, `RC` before `RELEASE`, `RELEASE` last, and every
     extra stage exactly once, nothing else;
   - every `parametersFrom` source is earlier in the line.
 

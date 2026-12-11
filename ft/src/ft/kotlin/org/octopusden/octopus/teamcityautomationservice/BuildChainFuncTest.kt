@@ -201,6 +201,27 @@ class BuildChainFuncTest {
         Assertions.assertEquals(staging, server.dependencyOf(chain.releaseBuildTypeId))
     }
 
+    @ParameterizedTest
+    @MethodSource("servers")
+    fun placesExtraStageBeforeCompile(server: TeamcityServer) {
+        server.resetParentProject()
+
+        val chain = server.service.createBuildChain(
+            request(
+                "ee-component",
+                createChecklist = false,
+                extraStages = listOf(ExtraStageDTO("License Check")),
+                stageOrder = listOf("License Check", "COMPILE", "RC", "RELEASE"),
+            ),
+        )
+
+        // "[0.1] License Check" -> TeamCity drops the brackets and the dot and camel-cases the words
+        Assertions.assertEquals(listOf("${chain.projectId}_01LicenseCheck"), chain.extraStageBuildTypeIds)
+        Assertions.assertEquals("${chain.projectId}_10CompileUtAuto", chain.compileBuildTypeId)
+        Assertions.assertEquals(chain.extraStageBuildTypeIds.single(), server.dependencyOf(chain.compileBuildTypeId))
+        Assertions.assertEquals(chain.compileBuildTypeId, server.dependencyOf(chain.rcBuildTypeId))
+    }
+
     /** ee-component: owner `testuser`, release managers `testuser,testuser2` — each granted once. */
     @ParameterizedTest
     @MethodSource("servers")

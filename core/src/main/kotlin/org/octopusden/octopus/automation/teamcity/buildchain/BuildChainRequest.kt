@@ -14,11 +14,11 @@ data class BuildChainRequest(
     val projectName: String? = null,
     /** The branch spec of every VCS root; [BuildChainConfig.defaultBranchSpec] when null. */
     val branchSpec: String? = null,
-    /** Created in list order after Compile, unless [stageOrder] places them elsewhere. */
+    /** Created in list order after Compile, unless [stageOrder] places them elsewhere, even before Compile. */
     val extraStages: List<ExtraStage> = emptyList(),
     /**
      * The whole line: [COMPILE], [RC], [RELEASE] and every extra stage name, each once,
-     * [COMPILE] first, [RC] before [RELEASE] and [RELEASE] last.
+     * [COMPILE] before [RC], [RC] before [RELEASE] and [RELEASE] last.
      */
     val stageOrder: List<String>? = null,
 ) {
@@ -34,10 +34,10 @@ data class BuildChainRequest(
         require(stageNames.distinct().size == stageNames.size) { "extra stage names are not unique" }
         require(stageNames.none { it in listOf(COMPILE, RC, RELEASE) }) { "extra stage name is $COMPILE, $RC or $RELEASE" }
         stageOrder?.let { order ->
-            require(order.firstOrNull() == COMPILE) { "stageOrder does not start with $COMPILE" }
             require(order.sorted() == (stageNames + listOf(COMPILE, RC, RELEASE)).sorted()) {
                 "stageOrder is not $COMPILE, $RC, $RELEASE and every extra stage once each"
             }
+            require(order.indexOf(COMPILE) < order.indexOf(RC)) { "stageOrder has $RC before $COMPILE" }
             require(order.indexOf(RC) < order.indexOf(RELEASE)) { "stageOrder has $RELEASE before $RC" }
             val afterRelease = order.drop(order.indexOf(RELEASE) + 1)
             require(afterRelease.isEmpty()) {

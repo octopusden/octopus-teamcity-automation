@@ -32,7 +32,7 @@ decision 5). Today it cannot:
 - **New state read** by component id and version line: absent, incomplete or complete, with the parent
   and the marker, and any older chain.
 - **`extraStages` and `stageOrder`**: optional stages placed anywhere in the chain's straight line,
-  before Release, with parameters taken from Compile or RC. Stages after Release are rejected for now. This extends ADR-026
+  before Release (also before Compile), with parameters taken from Compile or RC. Stages after Release are rejected for now. This extends ADR-026
   decision 2 (stages only after Compile); the ADR is not changed.
 - **Branch spec**: a deployment default in `BuildChainConfig` (code default stays `+:<default>`), with a
   request override.

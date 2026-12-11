@@ -102,23 +102,22 @@ class BuildChainCreator(
             )
         }
 
-        val compileConfig = createBuildConf(compileTemplate, "[1.0] Compile & UT [AUTO]", project.id)
-        placement.attach(compileConfig.id, attachOrder, placedRoots)
-        applyBuildWorkingDirectory(compileConfig.id, buildWorkingDirectory)
-        val defaultJDKVersion = client.getParameter(ConfigurationType.PROJECT, request.parentProjectId, config.jdkVersionParameter)
-        component.buildParameters?.javaVersion?.takeIf { it != defaultJDKVersion }?.let { projectJDKVersion ->
-            setBuildTypeParameter(compileConfig.id, config.jdkVersionParameter, projectJDKVersion)
-        }
-        val chain = ChainUnderConstruction(project.id, compileConfig, buildWorkingDirectory, placement, attachOrder, placedRoots)
+        val chain = ChainUnderConstruction(project.id, buildWorkingDirectory, placement, attachOrder, placedRoots)
         val extraStages = request.extraStages.associateBy { it.name }
-        for (stageName in request.stageLine.drop(1)) {
+        for (stageName in request.stageLine) {
             when (stageName) {
+                BuildChainRequest.COMPILE -> chain.createCompile(
+                    compileTemplate,
+                    request.parentProjectId,
+                    component.buildParameters?.javaVersion,
+                )
                 // RC is skipped for a component without one; its place in the line is then just skipped
                 BuildChainRequest.RC -> if (createRc) chain.createRcAndChecklist(request.createChecklist)
                 BuildChainRequest.RELEASE -> chain.createRelease()
                 else -> chain.createExtraStage(extraStages.getValue(stageName))
             }
         }
+        val compileConfig = chain.compileConfig
         val releaseConfig = chain.releaseConfig
         disableBuildStep(releaseConfig.id, "IncrementTeamCityBuildConfigurationParameter")
         setBuildTypeParameter(releaseConfig.id, "BUILD_VERSION", "%dep.${compileConfig.id}.BUILD_VERSION%")
@@ -145,26 +144,44 @@ class BuildChainCreator(
     /** The configurations created so far, in the order of the stage line. */
     private inner class ChainUnderConstruction(
         val projectId: String,
-        val compileConfig: TeamcityBuildType,
         val buildWorkingDirectory: String?,
         val placement: VcsRootPlacement,
         val attachOrder: List<Int>,
         val placedRoots: Map<Int, VcsRootPlacement.PlacedRoot>,
     ) {
-        var previousConfig = compileConfig
+        lateinit var compileConfig: TeamcityBuildType
+        var previousConfig: TeamcityBuildType? = null
         var rcConfigId: String? = null
         var checklistConfigId: String? = null
         lateinit var releaseConfig: TeamcityBuildType
         val extraStageConfigIds = mutableListOf<String>()
         private var counter = 1
+        private var preCompileCounter = 0
 
-        /** The name of the next configuration, numbered by its place in the chain. */
-        fun nextName(title: String) = "[${++counter}.0] $title"
+        /** The name of the next configuration: [0.1], [0.2], ... before Compile, [2.0], [3.0], ... after it. */
+        fun nextName(title: String) =
+            if (this::compileConfig.isInitialized) "[${++counter}.0] $title" else "[0.${++preCompileCounter}] $title"
+
+        fun createCompile(
+            template: String?,
+            parentProjectId: String,
+            javaVersion: String?,
+        ) {
+            // The name stays [1.0] wherever Compile sits in the line: its build type id is derived from it
+            val created = createBuildConf(template, "[1.0] Compile & UT [AUTO]", projectId)
+            compileConfig = created
+            placement.attach(created.id, attachOrder, placedRoots)
+            applyBuildWorkingDirectory(created.id, buildWorkingDirectory)
+            val defaultJDKVersion = client.getParameter(ConfigurationType.PROJECT, parentProjectId, config.jdkVersionParameter)
+            javaVersion?.takeIf { it != defaultJDKVersion }?.let { setBuildTypeParameter(created.id, config.jdkVersionParameter, it) }
+            previousConfig?.let { addSnapshotDependency(created, it, DependencyFailureAction.CANCEL) }
+            previousConfig = created
+        }
 
         fun createRcAndChecklist(createChecklist: Boolean) {
             val rcConfig = createBuildConf(config.rcTemplate, nextName("Release Candidate [Manual]"), projectId)
             rcConfigId = rcConfig.id
-            addSnapshotDependency(rcConfig, previousConfig, DependencyFailureAction.CANCEL)
+            previousConfig?.let { addSnapshotDependency(rcConfig, it, DependencyFailureAction.CANCEL) }
             setBuildTypeParameter(rcConfig.id, "BUILD_VERSION", "%dep.${compileConfig.id}.BUILD_VERSION%")
             applyBuildWorkingDirectory(rcConfig.id, buildWorkingDirectory)
 
@@ -190,7 +207,7 @@ class BuildChainCreator(
             val created = createBuildConf(config.releaseTemplate, nextName("Release [Manual]"), projectId)
             releaseConfig = created
             applyBuildWorkingDirectory(created.id, buildWorkingDirectory)
-            addSnapshotDependency(created, previousConfig, DependencyFailureAction.CANCEL)
+            previousConfig?.let { addSnapshotDependency(created, it, DependencyFailureAction.CANCEL) }
             previousConfig = created
         }
 
@@ -200,7 +217,7 @@ class BuildChainCreator(
                 placement.attach(stageConfig.id, attachOrder, placedRoots)
             }
             applyBuildWorkingDirectory(stageConfig.id, buildWorkingDirectory)
-            addSnapshotDependency(stageConfig, previousConfig, DependencyFailureAction.CANCEL)
+            previousConfig?.let { addSnapshotDependency(stageConfig, it, DependencyFailureAction.CANCEL) }
             stage.parametersFrom.forEach { (source, names) ->
                 val sourceId = if (source == BuildChainRequest.COMPILE) compileConfig.id else checkNotNull(rcConfigId)
                 names.forEach { setBuildTypeParameter(stageConfig.id, it, "%dep.$sourceId.$it%") }

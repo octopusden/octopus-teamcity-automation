@@ -455,6 +455,27 @@ class BuildChainCreatorTest {
 
     @ParameterizedTest
     @MethodSource("servers")
+    fun placesExtraStageBeforeCompileWhenOrdered(server: Server) {
+        val client = teamcityClient(server)
+        resetParentProject(client, server)
+
+        val result = creator(client).create(
+            request(
+                "ee-component",
+                extraStages = listOf(ExtraStage("PRE")),
+                stageOrder = listOf("PRE", "COMPILE", "RC", "RELEASE"),
+            ),
+        )
+
+        val pre = result.extraStageBuildTypeIds.single()
+        Assertions.assertEquals("[0.1] PRE", client.getBuildType(pre).name)
+        Assertions.assertTrue(client.getSnapshotDependencies(pre).snapshotDependencies.isEmpty())
+        Assertions.assertEquals("[1.0] Compile & UT [AUTO]", client.getBuildType(result.compileBuildTypeId).name)
+        Assertions.assertEquals(pre, client.dependencyOf(result.compileBuildTypeId))
+    }
+
+    @ParameterizedTest
+    @MethodSource("servers")
     fun placesExtraStagesBetweenRcAndRelease(server: Server) {
         val client = teamcityClient(server)
         resetParentProject(client, server)

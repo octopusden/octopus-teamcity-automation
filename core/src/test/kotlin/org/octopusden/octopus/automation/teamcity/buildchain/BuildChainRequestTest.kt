@@ -39,8 +39,11 @@ class BuildChainRequestTest {
         val reordered = listOf("COMPILE", "UAT", "QA", "RC", "RELEASE")
         Assertions.assertEquals(reordered, request(names, reordered).stageLine)
         Assertions.assertEquals(listOf("COMPILE", "QA", "UAT", "RC", "RELEASE"), request(names).stageLine)
+        val beforeCompile = listOf("QA", "COMPILE", "UAT", "RC", "RELEASE")
+        Assertions.assertEquals(beforeCompile, request(names, beforeCompile).stageLine)
         listOf(
-            listOf("QA", "COMPILE", "UAT", "RC", "RELEASE"),
+            listOf("QA", "UAT", "RC", "COMPILE", "RELEASE"),
+            listOf("RC", "COMPILE", "QA", "UAT", "RELEASE"),
             listOf("COMPILE", "QA", "UAT", "RELEASE", "RC"),
             listOf("COMPILE", "QA", "RC", "RELEASE"),
             listOf("COMPILE", "QA", "UAT", "RC"),
@@ -66,6 +69,11 @@ class BuildChainRequestTest {
         val order = listOf("COMPILE", "QA", "RC", "PROD", "RELEASE")
         Assertions.assertEquals(2, requestWith(order, "QA", "COMPILE").extraStages.size)
         Assertions.assertEquals(2, requestWith(order, "PROD", "RC").extraStages.size)
+        val beforeCompile = listOf("QA", "COMPILE", "RC", "PROD", "RELEASE")
+        listOf("COMPILE", "RC").forEach { source ->
+            val e = Assertions.assertThrows(IllegalArgumentException::class.java, { requestWith(beforeCompile, "QA", source) }, source)
+            Assertions.assertTrue(e.message!!.contains("not before it"), e.message)
+        }
         listOf("QA" to "OTHER", "QA" to "RELEASE", "QA" to "RC", "QA" to "PROD", "QA" to "QA", "PROD" to "RELEASE")
             .forEach { (stage, source) ->
                 Assertions.assertThrows(IllegalArgumentException::class.java, { requestWith(order, stage, source) }, "$stage from $source")

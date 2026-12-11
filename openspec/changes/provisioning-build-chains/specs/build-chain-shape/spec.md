@@ -35,6 +35,12 @@ list order. `BuildChainResult.extraStageBuildTypeIds` SHALL list their ids in li
   `[4.0] Release Candidate [Manual]` → `[6.0] Release [Manual]`, with `[5.0] Release Checklist Validation [MANUAL]`
   depending on RC as before
 
+#### Scenario: Stage before Compile
+
+- **WHEN** `stageOrder` is `License Check`, `COMPILE`, `RC`, `RELEASE`
+- **THEN** `[0.1] License Check` has no dependency, Compile depends on it and is still named
+  `[1.0] Compile & UT [AUTO]`, and RC is `[2.0]`
+
 #### Scenario: Stages between RC and Release
 
 - **WHEN** `stageOrder` is `COMPILE`, `RC`, `Deploy to Staging [Manual]`, `RELEASE`
@@ -75,8 +81,8 @@ list order. `BuildChainResult.extraStageBuildTypeIds` SHALL list their ids in li
 ### Requirement: Extra stages are checked before anything is created
 
 The creator SHALL fail before creating any TeamCity object when an extra stage name is blank, untrimmed,
-repeated or one of `COMPILE`, `RC`, `RELEASE`; when `stageOrder` does not start with `COMPILE`, does not
-list `RC` and `RELEASE` once each with `RC` first and `RELEASE` last, or does not list every extra stage exactly once and
+repeated or one of `COMPILE`, `RC`, `RELEASE`; when `stageOrder` does not
+list `COMPILE`, `RC` and `RELEASE` once each with `COMPILE` before `RC`, `RC` before `RELEASE` and `RELEASE` last, or does not list every extra stage exactly once and
 nothing else; when a `parametersFrom` source is not earlier in the line or does not exist for this
 component; when a `parametersFrom` name is not made only of letters, digits, `.`, `_` and `-`;
 or when a stage's template does not exist in TeamCity.
