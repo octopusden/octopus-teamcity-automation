@@ -339,7 +339,18 @@ class BuildChainServiceImplTest {
     }
 
     @Test
-    fun searchesOlderChainsByTheOwnComponentNameAndMinorVersion() {
+    fun doesNotTakeAnotherMinorVersionForAnOlderChain() {
+        givenParent()
+        givenSearchFinds(olderChain("Other_Version", version = "2.0"))
+        whenever(creator.create(any(), any(), any())) doReturn RESULT
+
+        service.createBuildChain(REQUEST)
+
+        verify(creator).create(any(), any(), any())
+    }
+
+    @Test
+    fun searchesOlderChainsByTheComponentNameOnly() {
         givenParent()
         whenever(creator.create(any(), any(), any())) doReturn RESULT
 
@@ -349,7 +360,7 @@ class BuildChainServiceImplTest {
         val fields = argumentCaptor<String>()
         verify(teamcityClient).getProjectsWithLocatorAndFields(locator.capture(), fields.capture())
         assertEquals(
-            listOf("COMPONENT_NAME" to COMPONENT, "PROJECT_VERSION" to "1.0"),
+            listOf("COMPONENT_NAME" to COMPONENT),
             locator.firstValue.parameter!!.map { it.name to it.value },
         )
         assertTrue(locator.firstValue.parameter!!.all { it.matchType == PropertyLocator.MatchType.EQUALS })
@@ -727,6 +738,7 @@ class BuildChainServiceImplTest {
         nameInherited: Boolean = false,
         versionInherited: Boolean = false,
         parentProjectId: String? = null,
+        version: String = "1.0",
     ) = TeamcityProject(
         id,
         id,
@@ -736,7 +748,7 @@ class BuildChainServiceImplTest {
         parameters = ProjectParameters(
             listOf(
                 TeamcityProperty("COMPONENT_NAME", COMPONENT, nameInherited, null),
-                TeamcityProperty("PROJECT_VERSION", "1.0", versionInherited, null),
+                TeamcityProperty("PROJECT_VERSION", version, versionInherited, null),
             ),
         ),
     )

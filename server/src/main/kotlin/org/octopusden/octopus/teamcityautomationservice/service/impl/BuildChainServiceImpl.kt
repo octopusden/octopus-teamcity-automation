@@ -216,17 +216,15 @@ class BuildChainServiceImpl(
     /** A project, under any parent, that has this component and minor version as its own parameters. */
     private fun findOlderChains(call: Call): List<TeamcityProject> {
         val locator = ProjectLocator(
-            parameter = listOf(
-                PropertyLocator(COMPONENT_NAME, call.component, PropertyLocator.MatchType.EQUALS),
-                PropertyLocator(PROJECT_VERSION, call.minorVersion, PropertyLocator.MatchType.EQUALS),
-            ),
+            parameter = listOf(PropertyLocator(COMPONENT_NAME, call.component, PropertyLocator.MatchType.EQUALS)),
         )
         val projects = try {
             teamcityClient.getProjectsWithLocatorAndFields(locator, OLDER_CHAIN_FIELDS).projects
         } catch (e: FeignException) {
             throw toServiceException(e, call)
         }
-        // The locator also matches parameters inherited from an ancestor, which do not make a project a chain.
+        // The locator takes only one parameter, so the version is checked here. It also matches parameters
+        // inherited from an ancestor, which do not make a project a chain.
         return projects.filter {
             it.hasOwnParameter(COMPONENT_NAME, call.component) && it.hasOwnParameter(PROJECT_VERSION, call.minorVersion)
         }
