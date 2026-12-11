@@ -122,23 +122,23 @@ This extends ADR-026 decision 2, which inserts stages only between Compile and t
 is not changed; this design is the reference for the extension.
 
 ```json
-"stageOrder": ["COMPILE", "Deploy to QA [Manual]", "UAT", "RC", "RELEASE", "Deploy to Production [Manual]"],
+"stageOrder": ["COMPILE", "Deploy to QA [Manual]", "UAT", "RC", "Deploy to Staging [Manual]", "RELEASE"],
 "extraStages": [
   { "name": "Deploy to QA [Manual]", "template": "<id>", "checkout": "COMPILE",
     "parametersFrom": { "COMPILE": ["DISTRIBUTION_ARTIFACTS_COORDINATES", "BUILD_VERSION"] } },
   { "name": "UAT" },
-  { "name": "Deploy to Production [Manual]", "template": "<id>",
-    "parametersFrom": { "RELEASE": ["BUILD_VERSION"] } }
+  { "name": "Deploy to Staging [Manual]", "template": "<id>",
+    "parametersFrom": { "RC": ["BUILD_VERSION"] } }
 ]
 ```
 
 ```
-Compile → Deploy to QA → UAT → RC → Release → Deploy to Production
+Compile → Deploy to QA → UAT → RC → Deploy to Staging → Release
                                └→ Checklist
 ```
 
 - **`stageOrder` is the whole line.** `COMPILE`, `RC` and `RELEASE` are the built-in stages; every other
-  entry names an extra stage. Each entry depends on the entry before it. Checklist is not in the line:
+  entry names an extra stage, and `RELEASE` is last. Each entry depends on the entry before it. Checklist is not in the line:
   it still branches off RC, and nothing depends on it.
 - **Without `stageOrder`** the extra stages go right after Compile in list order (ADR-026's shape), so
   a caller that only needs that sends no order.
@@ -147,7 +147,7 @@ Compile → Deploy to QA → UAT → RC → Release → Deploy to Production
   stages around it.
 - **Stages are created in line order** and numbered with the rest, so the numbers read top-down. RC is
   followed by Checklist in the numbering, as today.
-- **`parametersFrom`** maps a built-in stage (`COMPILE`, `RC` or `RELEASE`) to parameter names; each is set
+- **`parametersFrom`** maps a built-in stage (`COMPILE` or `RC`) to parameter names; each is set
   on the stage as `%dep.<that stage's id>.<name>%`. The source must come earlier in the line, so it is
   upstream through the snapshot dependencies, and must exist for this component (asking for `RC` values
   when there is no RC is an error).
@@ -157,15 +157,14 @@ Compile → Deploy to QA → UAT → RC → Release → Deploy to Production
   template, which brings its own VCS root, or from a build step that clones it. The service creates no
   roots for stages, and the chain's branch spec applies only to the roots it creates for the component,
   never to a root a template brings.
-- **Stages after Release run only by hand, and only on a successful Release.** No triggers are created.
-  Their snapshot dependency uses today's settings: cancelled when Release fails, and it takes only
-  successful Release builds. Accepted gap: when no successful Release exists for the same revisions,
-  running such a stage starts a Release. Closing it needs an artifact dependency on Release's last
-  successful build instead, which teamcity-client cannot create yet (noted with group 7).
+- **Stages after Release are rejected (`400`)** until they can take an artifact dependency on an existing
+  Release. With a snapshot dependency, running such a stage by hand (or by a trigger from its template)
+  after a new commit would queue a new Release of that commit. teamcity-client cannot create artifact
+  dependencies yet (noted with group 7).
 - **Checked before anything is created.** The shape is checked by `BuildChainRequest` itself, like its
   other fields (`IllegalArgumentException`, which the service answers `400`):
   - extra stage names not blank, trimmed, unique, and not `COMPILE`, `RC` or `RELEASE`;
-  - `stageOrder` has `COMPILE` first, `RC` and `RELEASE` once each with `RC` before `RELEASE`, and every
+  - `stageOrder` has `COMPILE` first, `RC` and `RELEASE` once each with `RC` before `RELEASE`, `RELEASE` last, and every
     extra stage exactly once, nothing else;
   - every `parametersFrom` source is earlier in the line.
 

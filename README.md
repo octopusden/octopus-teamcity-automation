@@ -88,10 +88,10 @@ and an account of what exists after a failure.
       "name": "Deploy",
       "template": "DeployTemplate",
       "checkout": "COMPILE",
-      "parametersFrom": { "RELEASE": ["BUILD_VERSION"] }
+      "parametersFrom": { "COMPILE": ["BUILD_VERSION"] }
     }
   ],
-  "stageOrder": ["COMPILE", "RC", "RELEASE", "Deploy"]
+  "stageOrder": ["COMPILE", "RC", "Deploy", "RELEASE"]
 }
 ```
 
@@ -102,8 +102,8 @@ and an account of what exists after a failure.
 | `provisioningConfiguration` | Required opaque string such as `solution@3`, without whitespace. The service stores it in the project description and returns it from the state read; it never interprets it |
 | `createChecklist`, `createRcForce` | As in the `create-build-chain` command |
 | `branchSpec` | Branch spec of every VCS root; `build-chains.default-branch-spec` when absent |
-| `extraStages` | Build configurations created between Compile and the end. `name` is required; `template` is a TeamCity template (the stage is empty without one); `checkout` is `COMPILE` (the stage gets Compile's VCS roots) or `NONE` (the default); `parametersFrom` maps `COMPILE`, `RC` or `RELEASE` to parameter names (letters, digits, `.`, `_` and `-`) that are set on the stage to that stage's value |
-| `stageOrder` | The whole line: `COMPILE`, `RC`, `RELEASE` and every extra stage name, each once. Without it the extra stages follow Compile in list order |
+| `extraStages` | Build configurations created between Compile and the end. `name` is required; `template` is a TeamCity template (the stage is empty without one); `checkout` is `COMPILE` (the stage gets Compile's VCS roots) or `NONE` (the default); `parametersFrom` maps `COMPILE` or `RC` to parameter names (letters, digits, `.`, `_` and `-`) that are set on the stage to that stage's value |
+| `stageOrder` | The whole line: `COMPILE`, `RC`, `RELEASE` and every extra stage name, each once, `RELEASE` last (a stage after `RELEASE` is rejected until it can take an artifact dependency on an existing Release). Without it the extra stages follow Compile in list order |
 
 The project is named `<component> <minorVersion>`, because sibling project names are unique in TeamCity.
 The chain's project id is fixed by the request: `C_<componentId without hyphens>_<minorVersion with . replaced by _>`,

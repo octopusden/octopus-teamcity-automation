@@ -202,11 +202,7 @@ class BuildChainCreator(
             applyBuildWorkingDirectory(stageConfig.id, buildWorkingDirectory)
             addSnapshotDependency(stageConfig, previousConfig, DependencyFailureAction.CANCEL)
             stage.parametersFrom.forEach { (source, names) ->
-                val sourceId = when (source) {
-                    BuildChainRequest.COMPILE -> compileConfig.id
-                    BuildChainRequest.RC -> checkNotNull(rcConfigId)
-                    else -> releaseConfig.id
-                }
+                val sourceId = if (source == BuildChainRequest.COMPILE) compileConfig.id else checkNotNull(rcConfigId)
                 names.forEach { setBuildTypeParameter(stageConfig.id, it, "%dep.$sourceId.$it%") }
             }
             previousConfig = stageConfig

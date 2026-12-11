@@ -16,7 +16,10 @@ data class BuildChainRequest(
     val branchSpec: String? = null,
     /** Created in list order after Compile, unless [stageOrder] places them elsewhere. */
     val extraStages: List<ExtraStage> = emptyList(),
-    /** The whole line: [COMPILE], [RC], [RELEASE] and every extra stage name, each once, [COMPILE] first and [RC] before [RELEASE]. */
+    /**
+     * The whole line: [COMPILE], [RC], [RELEASE] and every extra stage name, each once,
+     * [COMPILE] first, [RC] before [RELEASE] and [RELEASE] last.
+     */
     val stageOrder: List<String>? = null,
 ) {
     /** The stages in the order they depend on each other. */
@@ -36,6 +39,10 @@ data class BuildChainRequest(
                 "stageOrder is not $COMPILE, $RC, $RELEASE and every extra stage once each"
             }
             require(order.indexOf(RC) < order.indexOf(RELEASE)) { "stageOrder has $RELEASE before $RC" }
+            val afterRelease = order.drop(order.indexOf(RELEASE) + 1)
+            require(afterRelease.isEmpty()) {
+                "extra stage ${afterRelease.joinToString { "'$it'" }} is after $RELEASE; stages after $RELEASE are not supported yet"
+            }
         }
         extraStages.forEach { stage ->
             stage.parametersFrom.values.flatten().forEach { name ->
@@ -44,8 +51,8 @@ data class BuildChainRequest(
                 }
             }
             stage.parametersFrom.keys.forEach { source ->
-                require(source in listOf(COMPILE, RC, RELEASE)) {
-                    "extra stage '${stage.name}' takes parameters from $source, not $COMPILE, $RC or $RELEASE"
+                require(source in listOf(COMPILE, RC)) {
+                    "extra stage '${stage.name}' takes parameters from $source, not $COMPILE or $RC"
                 }
                 require(stageLine.indexOf(source) < stageLine.indexOf(stage.name)) {
                     "extra stage '${stage.name}' takes parameters from $source, which is not before it"

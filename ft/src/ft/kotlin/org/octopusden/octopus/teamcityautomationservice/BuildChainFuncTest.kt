@@ -188,16 +188,17 @@ class BuildChainFuncTest {
             request(
                 "ee-component",
                 createChecklist = false,
-                extraStages = listOf(ExtraStageDTO("UAT"), ExtraStageDTO("Deploy to Production")),
-                stageOrder = listOf("COMPILE", "UAT", "RC", "RELEASE", "Deploy to Production"),
+                extraStages = listOf(ExtraStageDTO("UAT"), ExtraStageDTO("Deploy to Staging")),
+                stageOrder = listOf("COMPILE", "UAT", "RC", "Deploy to Staging", "RELEASE"),
             ),
         )
 
-        val (uat, deploy) = chain.extraStageBuildTypeIds
+        val (uat, staging) = chain.extraStageBuildTypeIds
         Assertions.assertEquals(2, chain.extraStageBuildTypeIds.size)
         Assertions.assertEquals(chain.compileBuildTypeId, server.dependencyOf(uat))
         Assertions.assertEquals(uat, server.dependencyOf(chain.rcBuildTypeId))
-        Assertions.assertEquals(chain.releaseBuildTypeId, server.dependencyOf(deploy))
+        Assertions.assertEquals(chain.rcBuildTypeId, server.dependencyOf(staging))
+        Assertions.assertEquals(staging, server.dependencyOf(chain.releaseBuildTypeId))
     }
 
     /** ee-component: owner `testuser`, release managers `testuser,testuser2` — each granted once. */

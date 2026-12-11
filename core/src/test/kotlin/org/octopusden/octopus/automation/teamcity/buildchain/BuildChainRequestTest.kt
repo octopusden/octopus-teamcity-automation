@@ -52,13 +52,24 @@ class BuildChainRequestTest {
     }
 
     @Test
-    fun rejectsInvalidParametersFrom() {
-        val order = listOf("COMPILE", "QA", "RC", "RELEASE", "PROD")
-        Assertions.assertEquals(2, requestWith(order, "QA", "COMPILE").extraStages.size)
-        Assertions.assertEquals(2, requestWith(order, "PROD", "RELEASE").extraStages.size)
-        listOf("QA" to "OTHER", "QA" to "RELEASE", "QA" to "PROD", "QA" to "QA").forEach { (stage, source) ->
-            Assertions.assertThrows(IllegalArgumentException::class.java, { requestWith(order, stage, source) }, "$stage from $source")
+    fun rejectsStagesAfterRelease() {
+        val names = listOf("QA", "PROD")
+        val e = Assertions.assertThrows(IllegalArgumentException::class.java) {
+            request(names, listOf("COMPILE", "QA", "RC", "RELEASE", "PROD"))
         }
+        Assertions.assertTrue(e.message!!.contains("'PROD'"), e.message)
+        Assertions.assertTrue(e.message!!.contains("after RELEASE"), e.message)
+    }
+
+    @Test
+    fun rejectsInvalidParametersFrom() {
+        val order = listOf("COMPILE", "QA", "RC", "PROD", "RELEASE")
+        Assertions.assertEquals(2, requestWith(order, "QA", "COMPILE").extraStages.size)
+        Assertions.assertEquals(2, requestWith(order, "PROD", "RC").extraStages.size)
+        listOf("QA" to "OTHER", "QA" to "RELEASE", "QA" to "RC", "QA" to "PROD", "QA" to "QA", "PROD" to "RELEASE")
+            .forEach { (stage, source) ->
+                Assertions.assertThrows(IllegalArgumentException::class.java, { requestWith(order, stage, source) }, "$stage from $source")
+            }
     }
 
     @Test

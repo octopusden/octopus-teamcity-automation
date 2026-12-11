@@ -22,7 +22,7 @@ integration tests and `ft` cases are added in the same group and run on TeamCity
       built in order (RC skipped when not created), each entry depending on the one before, Checklist on
       RC; `BuildChainResult.extraStageBuildTypeIds`
 - [x] 4.2 Checks before anything is created: names, `stageOrder` shape, templates exist. Unit and
-      integration tests: stages before RC, between RC and Release, after Release, no RC, no order given
+      integration tests: stages before RC, between RC and Release, stage after Release rejected, no RC, no order given
 - [x] 4.3 Check the Release template for values it reads from its direct dependency (now possibly an
       extra stage); note the result here. Result: `CDRelease` has no `%dep.%` reference in its
       parameters or steps, and no dependencies or triggers of its own; `BUILD_VERSION` and
@@ -50,7 +50,7 @@ integration tests and `ft` cases are added in the same group and run on TeamCity
 - [x] 8.1 Project `description` field and a call to set it; release, then bump the version here.
       Alternative if the release would hold us up: make that one call from the service itself
 - [ ] 8.2 Later, optional: artifact dependencies, so stages after Release can depend on Release's last
-      successful build and never start a Release (design decision 6)
+      successful build and never start a Release (design decision 6); lifts the rejection of stages after Release
 
 ## 9. Service: marker
 

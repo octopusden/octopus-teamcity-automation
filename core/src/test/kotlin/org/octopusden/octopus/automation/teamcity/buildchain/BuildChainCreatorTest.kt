@@ -455,24 +455,23 @@ class BuildChainCreatorTest {
 
     @ParameterizedTest
     @MethodSource("servers")
-    fun placesExtraStagesBetweenRcAndReleaseAndAfterRelease(server: Server) {
+    fun placesExtraStagesBetweenRcAndRelease(server: Server) {
         val client = teamcityClient(server)
         resetParentProject(client, server)
 
         val result = creator(client).create(
             request(
                 "ee-component",
-                extraStages = listOf(ExtraStage("Deploy to Staging [Manual]"), ExtraStage("Deploy to Production [Manual]")),
-                stageOrder = listOf("COMPILE", "RC", "Deploy to Staging [Manual]", "RELEASE", "Deploy to Production [Manual]"),
+                extraStages = listOf(ExtraStage("Deploy to Staging [Manual]")),
+                stageOrder = listOf("COMPILE", "RC", "Deploy to Staging [Manual]", "RELEASE"),
             ),
         )
 
-        val (staging, production) = result.extraStageBuildTypeIds
+        val staging = result.extraStageBuildTypeIds.single()
         Assertions.assertEquals(result.compileBuildTypeId, client.dependencyOf(result.rcBuildTypeId))
         Assertions.assertEquals(result.rcBuildTypeId, client.dependencyOf(result.checklistBuildTypeId))
         Assertions.assertEquals(result.rcBuildTypeId, client.dependencyOf(staging))
         Assertions.assertEquals(staging, client.dependencyOf(result.releaseBuildTypeId))
-        Assertions.assertEquals(result.releaseBuildTypeId, client.dependencyOf(production))
     }
 
     @ParameterizedTest
@@ -535,31 +534,31 @@ class BuildChainCreatorTest {
                 extraStages = listOf(
                     ExtraStage("Before RC", parametersFrom = mapOf("COMPILE" to listOf("BUILD_VERSION"))),
                     ExtraStage(
-                        "After Release",
+                        "Before Release",
                         checkout = StageCheckout.COMPILE,
-                        parametersFrom = mapOf("RELEASE" to listOf("BUILD_VERSION"), "RC" to listOf("RC_PARAMETER")),
+                        parametersFrom = mapOf("COMPILE" to listOf("COMPILE_PARAMETER"), "RC" to listOf("RC_PARAMETER")),
                     ),
                 ),
-                stageOrder = listOf("COMPILE", "Before RC", "RC", "RELEASE", "After Release"),
+                stageOrder = listOf("COMPILE", "Before RC", "RC", "Before Release", "RELEASE"),
             ),
         )
 
-        val (beforeRc, afterRelease) = result.extraStageBuildTypeIds
+        val (beforeRc, beforeRelease) = result.extraStageBuildTypeIds
         Assertions.assertEquals(
             "%dep.${result.compileBuildTypeId}.BUILD_VERSION%",
             client.getParameter(ConfigurationType.BUILD_TYPE, beforeRc, "BUILD_VERSION"),
         )
         Assertions.assertEquals(
-            "%dep.${result.releaseBuildTypeId}.BUILD_VERSION%",
-            client.getParameter(ConfigurationType.BUILD_TYPE, afterRelease, "BUILD_VERSION"),
+            "%dep.${result.compileBuildTypeId}.COMPILE_PARAMETER%",
+            client.getParameter(ConfigurationType.BUILD_TYPE, beforeRelease, "COMPILE_PARAMETER"),
         )
         Assertions.assertEquals(
             "%dep.${result.rcBuildTypeId}.RC_PARAMETER%",
-            client.getParameter(ConfigurationType.BUILD_TYPE, afterRelease, "RC_PARAMETER"),
+            client.getParameter(ConfigurationType.BUILD_TYPE, beforeRelease, "RC_PARAMETER"),
         )
         Assertions.assertEquals(
             client.getBuildTypeVcsRootEntries(result.compileBuildTypeId).entries.map { it.vcsRoot.id to it.checkoutRules },
-            client.getBuildTypeVcsRootEntries(afterRelease).entries.map { it.vcsRoot.id to it.checkoutRules },
+            client.getBuildTypeVcsRootEntries(beforeRelease).entries.map { it.vcsRoot.id to it.checkoutRules },
         )
     }
 

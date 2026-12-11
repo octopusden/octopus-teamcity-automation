@@ -28,6 +28,6 @@ data class CreateBuildChainRequest(
     val branchSpec: String? = null,
     /** Build configurations created between Compile and the end, in list order unless [stageOrder] places them. */
     val extraStages: List<ExtraStageDTO> = emptyList(),
-    /** The whole line: `COMPILE`, `RC`, `RELEASE` and every extra stage name, each once; the default line when null. */
+    /** The whole line: `COMPILE`, `RC`, `RELEASE` and every extra stage name, each once, `RELEASE` last; the default line when null. */
     val stageOrder: List<String>? = null,
 )

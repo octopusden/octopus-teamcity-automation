@@ -119,7 +119,7 @@ class BuildChainServiceImplTest {
         givenParent()
         whenever(creator.create(any(), any(), any())) doReturn
             RESULT.copy(extraStageBuildTypeIds = listOf("${PROJECT_ID}_15", "${PROJECT_ID}_50"))
-        val order = listOf("COMPILE", "UAT", "RC", "RELEASE", "Deploy")
+        val order = listOf("COMPILE", "UAT", "Deploy", "RC", "RELEASE")
 
         val dto = service.createBuildChain(
             REQUEST.copy(
@@ -163,6 +163,21 @@ class BuildChainServiceImplTest {
         }
 
         assertEquals("stageOrder has RELEASE before RC", e.message)
+        verifyNoInteractions(teamcityClient, creator)
+    }
+
+    @Test
+    fun rejectsStageAfterReleaseBeforeCallingAnything() {
+        val e = assertThrows<ValidationException> {
+            service.createBuildChain(
+                REQUEST.copy(
+                    extraStages = listOf(ExtraStageDTO("Deploy")),
+                    stageOrder = listOf("COMPILE", "RC", "RELEASE", "Deploy"),
+                ),
+            )
+        }
+
+        assertEquals("extra stage 'Deploy' is after RELEASE; stages after RELEASE are not supported yet", e.message)
         verifyNoInteractions(teamcityClient, creator)
     }
 

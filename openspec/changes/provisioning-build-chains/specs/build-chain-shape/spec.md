@@ -35,11 +35,10 @@ list order. `BuildChainResult.extraStageBuildTypeIds` SHALL list their ids in li
   `[4.0] Release Candidate [Manual]` → `[6.0] Release [Manual]`, with `[5.0] Release Checklist Validation [MANUAL]`
   depending on RC as before
 
-#### Scenario: Stages between RC and Release, and after Release
+#### Scenario: Stages between RC and Release
 
-- **WHEN** `stageOrder` is `COMPILE`, `RC`, `Deploy to Staging [Manual]`, `RELEASE`, `Deploy to Production [Manual]`
-- **THEN** Deploy to Staging depends on RC, Release on Deploy to Staging, Deploy to Production on Release,
-  and Checklist on RC
+- **WHEN** `stageOrder` is `COMPILE`, `RC`, `Deploy to Staging [Manual]`, `RELEASE`
+- **THEN** Deploy to Staging depends on RC, Release on Deploy to Staging, and Checklist on RC
 
 #### Scenario: No RC for this component
 
@@ -56,17 +55,17 @@ list order. `BuildChainResult.extraStageBuildTypeIds` SHALL list their ids in li
 - **WHEN** `extraStages` and `stageOrder` are absent
 - **THEN** the chain is exactly the chain created before this change
 
-#### Scenario: Stages after Release run only by hand
+#### Scenario: Stages after Release are rejected
 
 - **WHEN** a stage comes after `RELEASE`
-- **THEN** it has no triggers, and its dependency on Release is cancelled when Release fails and takes only
-  successful Release builds
+- **THEN** the request is rejected with `400` naming the stage, until such a stage can take an artifact
+  dependency on an existing Release
 
 #### Scenario: Checkout and parameters from earlier stages
 
-- **WHEN** a stage after Release has `checkout: COMPILE` and `parametersFrom` `{ RELEASE: [BUILD_VERSION] }`
+- **WHEN** a stage before Release has `checkout: COMPILE` and `parametersFrom` `{ RC: [BUILD_VERSION] }`
 - **THEN** it has Compile's VCS roots in the same order with the same checkout rules, and `BUILD_VERSION`
-  set to `%dep.<Release id>.BUILD_VERSION%`
+  set to `%dep.<RC id>.BUILD_VERSION%`
 
 #### Scenario: Empty stage
 
@@ -77,7 +76,7 @@ list order. `BuildChainResult.extraStageBuildTypeIds` SHALL list their ids in li
 
 The creator SHALL fail before creating any TeamCity object when an extra stage name is blank, untrimmed,
 repeated or one of `COMPILE`, `RC`, `RELEASE`; when `stageOrder` does not start with `COMPILE`, does not
-list `RC` and `RELEASE` once each with `RC` first, or does not list every extra stage exactly once and
+list `RC` and `RELEASE` once each with `RC` first and `RELEASE` last, or does not list every extra stage exactly once and
 nothing else; when a `parametersFrom` source is not earlier in the line or does not exist for this
 component; when a `parametersFrom` name is not made only of letters, digits, `.`, `_` and `-`;
 or when a stage's template does not exist in TeamCity.
