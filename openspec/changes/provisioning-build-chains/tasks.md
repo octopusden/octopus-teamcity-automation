@@ -70,8 +70,10 @@ integration tests and `ft` cases are added in the same group and run on TeamCity
 
 ## 12. Service: authentication
 
-- [ ] 12.1 Resource server with CRS's security library, `CREATE_BUILD_CHAINS`, health open; `401`/`403`
-- [ ] 12.2 Client sends a bearer token (log level `BASIC`); `ft` signs its own tokens
+- [ ] 12.1 Security copied from CRS (`octopus-security-common`, userinfo roles, `octopus-security.roles`),
+      `CREATE_BUILD_CHAINS` on both endpoints, health open, JSON `401`/`403`; `auth-server.disabled` config for
+      `ft` and dev
+- [ ] 12.2 Client sends a bearer token (log level `BASIC`); `ft` runs with `auth-server.disabled=true`
 
 ## 13. Service: allow-lists
 
@@ -83,8 +85,9 @@ integration tests and `ft` cases are added in the same group and run on TeamCity
 
 ## 15. Outside this repo
 
-- [ ] 15.1 service-config: issuer, role mapping, allow-lists (empty), default branch spec per environment
-- [ ] 15.2 Keycloak: role for the provisioning service's account
+- [ ] 15.1 service-config: role mapping, allow-lists (empty), default branch spec per environment
+- [ ] 15.2 Keycloak: role for the provisioning service's account; check its token's roles come back from
+      userinfo
 - [ ] 15.3 ADR-025 (octopus-components-registry-service#562): marker written right after the create call,
       the automation service builds the fixed id, the provisioning service judges a found project from the
       state read

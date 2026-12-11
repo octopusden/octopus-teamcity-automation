@@ -28,7 +28,8 @@ The build-chain endpoints SHALL need a valid Keycloak bearer token whose roles m
 `CREATE_BUILD_CHAINS` through `octopus-security.roles`. The parent project SHALL be on
 `build-chains.allowed-parent-projects`, and every extra-stage template on `build-chains.allowed-templates`
 or among the service's `BuildChainConfig` templates. An empty list SHALL allow nothing. These checks
-SHALL run before CRS or TeamCity is called. Health endpoints SHALL stay open.
+SHALL run before CRS or TeamCity is called. Health endpoints SHALL stay open. The caller's roles SHALL
+be read from Keycloak's userinfo endpoint, as components-registry-service does.
 
 #### Scenario: No token
 

@@ -84,19 +84,33 @@ only when the state is `ABSENT`. The `component` query parameter is needed for t
 ### 5. Authentication and allow-lists
 
 ```yaml
-spring.security.oauth2.resourceserver.jwt.issuer-uri: <keycloak realm>
-octopus-security.roles:
-  ROLE_TEAMCITY_AUTOMATION_PROVISIONER: [CREATE_BUILD_CHAINS]
+octopus-security:
+  roles:
+    ROLE_TEAMCITY_AUTOMATION_PROVISIONER: [CREATE_BUILD_CHAINS]
 build-chains:
   allowed-parent-projects: [ ... ]   # exact ids; empty allows nothing
   allowed-templates: [ ... ]         # for extra stages; BuildChainConfig templates always allowed
   default-branch-spec: "+:<default>"
 ```
 
-- Same library and property shape as CRS. One permission for both endpoints.
+Security is copied from components-registry-service (`WebSecurityConfig`, `AnonymousSecurityConfig`), so
+both services are run and configured the same way (ADR-025 decision 1 says "as in CRS" for vcs-facade;
+this service follows it too):
+
+- `octopus-cloud-commons:octopus-security-common`, a Spring resource server whose JWT decoder checks the
+  issuer `<auth-server.url>/realms/<auth-server.realm>`. `auth-server.*` is not per service: it is in the
+  shared `application-*.yml`, which the config server merges with this service's config. The caller's
+  roles come from Keycloak's userinfo endpoint (`UserInfoGrantedAuthoritiesConverter`) and are mapped to
+  permissions through `octopus-security.roles`.
+- One permission, `CREATE_BUILD_CHAINS`, for both endpoints, checked with method security.
 - No or invalid token: `401`. No permission, or a parent or template not allowed: `403`, checked before
-  CRS or TeamCity is called.
-- `ft` configures a fixed public key instead of Keycloak and signs its own tokens.
+  CRS or TeamCity is called. Both as the service's `ErrorResponse`. Health stays open.
+- The service needs Keycloak at startup (OIDC discovery) and calls its userinfo endpoint per request.
+- `auth-server.disabled=true` loads a permissive filter chain with method security still on, as CRS
+  does; `ft` and local dev use it with `ROLE_ANONYMOUS` mapped to `CREATE_BUILD_CHAINS`. So `401` and
+  `403` are covered by unit tests only, never end to end.
+- To check when the Keycloak role is set up (task 15.2): that Keycloak's userinfo answer for the
+  provisioning service's client-credentials token carries its roles. If it does not, every call gets `403`.
 
 ### 6. Extra stages anywhere in one straight line, built in `core`
 

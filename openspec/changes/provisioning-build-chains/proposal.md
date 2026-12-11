@@ -59,5 +59,5 @@ decision 5). Today it cannot:
 - **teamcity-client:** gains the project description (field and setter).
 - **service-config / Keycloak:** issuer, role mapping, allow-lists, default branch spec; a client role
   for the provisioning service's account.
-- **`ft`:** tokens and the new cases.
+- **`ft`:** runs with `auth-server.disabled=true` (as CRS's functional tests do), and the new cases.
 - **Unblocks** OCTOPUS-3150 and IDP-774.
