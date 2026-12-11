@@ -13,8 +13,8 @@
 **Goals:** ADR-025 decision 5 and ADR-026 decisions 2 and 3, as the smallest change that lets the
 provisioning service create a chain, find it again after a crash, and never duplicate it.
 
-**Non-Goals:** repairing, adopting, moving or deleting chains; CLI options (IDP-774); ADR-026 decisions
-4 and 5; checking `componentId` against CRS.
+**Non-Goals:** repairing, adopting, moving or deleting chains; CLI options (left to the change that retires
+`CreateCd`); ADR-026 decisions 4 and 5; checking `componentId` against CRS.
 
 ## Decisions
 

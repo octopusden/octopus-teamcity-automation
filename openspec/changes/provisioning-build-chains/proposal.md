@@ -60,4 +60,4 @@ decision 5). Today it cannot:
 - **service-config / Keycloak:** issuer, role mapping, allow-lists, default branch spec; a client role
   for the provisioning service's account.
 - **`ft`:** runs with `auth-server.disabled=true` (as CRS's functional tests do), and the new cases.
-- **Unblocks** OCTOPUS-3150 and IDP-774.
+- **Unblocks** the provisioning service's build chain step, and retiring `CreateCd` and its patches.
