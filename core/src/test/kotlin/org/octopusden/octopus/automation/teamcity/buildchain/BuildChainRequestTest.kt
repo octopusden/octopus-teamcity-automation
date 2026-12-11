@@ -61,6 +61,24 @@ class BuildChainRequestTest {
         }
     }
 
+    @Test
+    fun rejectsInvalidParameterNames() {
+        listOf("", " ", "A B", "A%B", "%dep.x.A%", "A\n").forEach { name ->
+            val e = Assertions.assertThrows(
+                IllegalArgumentException::class.java,
+                { request(listOf("QA")).copy(extraStages = listOf(ExtraStage("QA", parametersFrom = mapOf("COMPILE" to listOf(name))))) },
+                "'$name'",
+            )
+            Assertions.assertTrue(e.message!!.contains("'QA'") && e.message!!.contains("'$name'"), e.message)
+        }
+        Assertions.assertEquals(
+            1,
+            request(listOf("QA"))
+                .copy(extraStages = listOf(ExtraStage("QA", parametersFrom = mapOf("COMPILE" to listOf("a.B_c-1")))))
+                .extraStages.size,
+        )
+    }
+
     private fun requestWith(
         order: List<String>,
         stage: String,

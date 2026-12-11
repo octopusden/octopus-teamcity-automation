@@ -167,6 +167,18 @@ class BuildChainServiceImplTest {
     }
 
     @Test
+    fun rejectsInvalidParameterNameBeforeCallingAnything() {
+        val e = assertThrows<ValidationException> {
+            service.createBuildChain(
+                REQUEST.copy(extraStages = listOf(ExtraStageDTO("UAT", parametersFrom = mapOf("COMPILE" to listOf("A B"))))),
+            )
+        }
+
+        assertEquals("extra stage 'UAT' takes parameter 'A B', which is not letters, digits, '.', '_' or '-'", e.message)
+        verifyNoInteractions(teamcityClient, creator)
+    }
+
+    @Test
     fun refusesAParentThatIsNotAllowedBeforeReadingAnything() {
         givenSearchFinds()
 

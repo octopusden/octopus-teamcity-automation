@@ -79,7 +79,8 @@ The creator SHALL fail before creating any TeamCity object when an extra stage n
 repeated or one of `COMPILE`, `RC`, `RELEASE`; when `stageOrder` does not start with `COMPILE`, does not
 list `RC` and `RELEASE` once each with `RC` first, or does not list every extra stage exactly once and
 nothing else; when a `parametersFrom` source is not earlier in the line or does not exist for this
-component; or when a stage's template does not exist in TeamCity.
+component; when a `parametersFrom` name is not made only of letters, digits, `.`, `_` and `-`;
+or when a stage's template does not exist in TeamCity.
 
 #### Scenario: Unknown template
 

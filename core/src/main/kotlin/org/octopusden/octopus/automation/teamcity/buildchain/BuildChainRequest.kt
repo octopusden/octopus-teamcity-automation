@@ -38,6 +38,11 @@ data class BuildChainRequest(
             require(order.indexOf(RC) < order.indexOf(RELEASE)) { "stageOrder has $RELEASE before $RC" }
         }
         extraStages.forEach { stage ->
+            stage.parametersFrom.values.flatten().forEach { name ->
+                require(PARAMETER_NAME.matches(name)) {
+                    "extra stage '${stage.name}' takes parameter '$name', which is not letters, digits, '.', '_' or '-'"
+                }
+            }
             stage.parametersFrom.keys.forEach { source ->
                 require(source in listOf(COMPILE, RC, RELEASE)) {
                     "extra stage '${stage.name}' takes parameters from $source, not $COMPILE, $RC or $RELEASE"
@@ -62,5 +67,6 @@ data class BuildChainRequest(
         const val COMPILE = "COMPILE"
         const val RC = "RC"
         const val RELEASE = "RELEASE"
+        private val PARAMETER_NAME = Regex("[A-Za-z0-9._-]+")
     }
 }
