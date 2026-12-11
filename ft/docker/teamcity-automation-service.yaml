@@ -5,6 +5,10 @@ management:
         # logfile: the ft reads the log back over HTTP, so the check works on Docker and OKD alike.
         include: health, info, loggers, logfile
 
+# No Keycloak in the ft.
+auth-server:
+  disabled: true
+
 logging:
   # Read back by the ft through /actuator/logfile to prove no credential reaches the log.
   file:

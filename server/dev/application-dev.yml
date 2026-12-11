@@ -15,3 +15,7 @@ teamcity:
   password: admin
 components-registry:
   url: http://localhost:4567
+
+# No Keycloak in dev.
+auth-server:
+  disabled: true

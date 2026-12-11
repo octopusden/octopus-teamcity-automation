@@ -19,6 +19,7 @@ import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
+import org.octopusden.cloud.commons.security.client.AuthServerClient
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainMarkerDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainState
@@ -33,11 +34,13 @@ import org.octopusden.octopus.teamcityautomationservice.client.common.exception.
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.UnsupportedComponentException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.UpstreamException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.ValidationException
+import org.octopusden.octopus.teamcityautomationservice.config.WebSecurityConfig
 import org.octopusden.octopus.teamcityautomationservice.service.BuildChainService
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest
 import org.springframework.boot.test.mock.mockito.MockBean
+import org.springframework.context.annotation.Import
 import org.springframework.http.MediaType
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.web.servlet.MockMvc
@@ -47,10 +50,15 @@ import org.springframework.test.web.servlet.post
 import java.util.UUID
 
 @WebMvcTest(BuildChainController::class)
+@Import(WebSecurityConfig::class)
 @ActiveProfiles("test")
 class BuildChainControllerTest {
     @Autowired
     private lateinit var mockMvc: MockMvc
+
+    @MockBean
+    @Suppress("UnusedPrivateProperty")
+    private lateinit var authServerClient: AuthServerClient
 
     @MockBean
     private lateinit var buildChainService: BuildChainService
@@ -217,7 +225,7 @@ class BuildChainControllerTest {
 
     @Test
     fun keepsStatusOfWrongMethod() {
-        mockMvc.get("/rest/api/1/build-chains").andExpect {
+        mockMvc.get("/rest/api/1/build-chains") { with(provisionerJwt()) }.andExpect {
             status { isMethodNotAllowed() }
             jsonPath("$.errorCode") { value("VALIDATION") }
             jsonPath("$.errorMessage") { value("Method Not Allowed") }
@@ -228,6 +236,7 @@ class BuildChainControllerTest {
     fun keepsStatusOfWrongMediaType() {
         mockMvc
             .post("/rest/api/1/build-chains") {
+                with(provisionerJwt())
                 contentType = MediaType.TEXT_PLAIN
                 content = VALID_BODY
             }.andExpect {
@@ -240,7 +249,7 @@ class BuildChainControllerTest {
 
     @Test
     fun keepsStatusOfUnknownPath() {
-        mockMvc.get("/rest/api/1/unknown").andExpect {
+        mockMvc.get("/rest/api/1/unknown") { with(provisionerJwt()) }.andExpect {
             status { isNotFound() }
             jsonPath("$.errorCode") { value("NOT_FOUND") }
         }
@@ -284,7 +293,7 @@ class BuildChainControllerTest {
 
     @Test
     fun rejectsStateReadWithoutComponent() {
-        mockMvc.get("/rest/api/1/build-chains/$COMPONENT_ID/1.0").andExpect {
+        mockMvc.get("/rest/api/1/build-chains/$COMPONENT_ID/1.0") { with(provisionerJwt()) }.andExpect {
             status { isBadRequest() }
             jsonPath("$.errorCode") { value("VALIDATION") }
         }
@@ -318,10 +327,11 @@ class BuildChainControllerTest {
         componentId: String,
         minorVersion: String,
         component: String,
-    ): ResultActionsDsl = mockMvc.get("/rest/api/1/build-chains/$componentId/$minorVersion?component=$component")
+    ): ResultActionsDsl = mockMvc.get("/rest/api/1/build-chains/$componentId/$minorVersion?component=$component") { with(provisionerJwt()) }
 
     private fun post(body: String): ResultActionsDsl =
         mockMvc.post("/rest/api/1/build-chains") {
+            with(provisionerJwt())
             contentType = MediaType.APPLICATION_JSON
             content = body
         }
