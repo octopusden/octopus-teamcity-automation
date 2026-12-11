@@ -21,3 +21,13 @@ class UnsupportedVcsTypeException(
 class UnsupportedVcsRootLayoutException(
     message: String,
 ) : BuildChainException(message)
+
+/** An extra stage takes parameters from the Release Candidate, which this component does not get. */
+class ExtraStageParametersFromMissingRcException(
+    val stage: String,
+) : BuildChainException("Extra stage '$stage' takes parameters from RC, but the component gets no Release Candidate")
+
+/** A template of an extra stage does not exist in TeamCity. */
+class ExtraStageTemplateNotFoundException(
+    val template: String,
+) : BuildChainException("Template '$template' of an extra stage does not exist in TeamCity")

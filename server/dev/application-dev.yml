@@ -15,3 +15,16 @@ teamcity:
   password: admin
 components-registry:
   url: http://localhost:4567
+
+# The parent project of the test TeamCity's fixtures.
+build-chains:
+  allowed-parent-projects:
+    - TestTeamcityAutomation
+
+# No Keycloak in dev: the anonymous principal may create build chains.
+auth-server:
+  disabled: true
+octopus-security:
+  roles:
+    ROLE_ANONYMOUS:
+      - CREATE_BUILD_CHAINS

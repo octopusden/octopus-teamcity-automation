@@ -1,5 +1,6 @@
 package org.octopusden.octopus.teamcityautomationservice.config
 
+import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainConfig
 import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainCreator
 import org.octopusden.octopus.components.registry.client.ComponentsRegistryServiceClient
 import org.octopusden.octopus.components.registry.client.impl.ClassicComponentsRegistryServiceClient
@@ -32,9 +33,14 @@ class ClientsConfiguration {
             },
         )
 
+    /** Shared with the service, which allows the templates of this config without listing them. */
+    @Bean
+    fun buildChainConfig(properties: BuildChainsProperties) = BuildChainConfig(defaultBranchSpec = properties.defaultBranchSpec)
+
     @Bean
     fun buildChainCreator(
         teamcityClient: TeamcityClient,
         componentsRegistryClient: ComponentsRegistryServiceClient,
-    ) = BuildChainCreator(teamcityClient, componentsRegistryClient)
+        buildChainConfig: BuildChainConfig,
+    ) = BuildChainCreator(teamcityClient, componentsRegistryClient, buildChainConfig)
 }

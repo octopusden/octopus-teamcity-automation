@@ -1,5 +1,6 @@
 package org.octopusden.octopus.teamcityautomationservice.config
 
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Test
@@ -33,8 +34,23 @@ class ClientsConfigurationTest {
         }
     }
 
+    @Test
+    fun usesTheConfiguredDefaultBranchSpec() {
+        runner.withPropertyValues("build-chains.default-branch-spec=+:refs/heads/*").run { context ->
+            assertEquals("+:refs/heads/*", context.getBean(BuildChainsProperties::class.java).defaultBranchSpec)
+            assertNull(context.startupFailure)
+        }
+    }
+
+    @Test
+    fun keepsTheLibraryDefaultBranchSpecWhenNotConfigured() {
+        runner.run { context ->
+            assertEquals("+:<default>", context.getBean(BuildChainsProperties::class.java).defaultBranchSpec)
+        }
+    }
+
     @Configuration
-    @EnableConfigurationProperties(TeamcityProperties::class, ComponentsRegistryProperties::class)
+    @EnableConfigurationProperties(TeamcityProperties::class, ComponentsRegistryProperties::class, BuildChainsProperties::class)
     @Import(ClientsConfiguration::class)
     class Properties
 }

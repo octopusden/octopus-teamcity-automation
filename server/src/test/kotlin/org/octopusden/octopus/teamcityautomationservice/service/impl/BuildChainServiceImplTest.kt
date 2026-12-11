@@ -11,18 +11,27 @@ import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.NullAndEmptySource
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.kotlin.any
+import org.mockito.kotlin.argThat
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
+import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainConfig
 import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainCreator
 import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainRequest
 import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainResult
+import org.octopusden.octopus.automation.teamcity.buildchain.ExtraStage
 import org.octopusden.octopus.automation.teamcity.buildchain.UnsupportedBuildSystemException
 import org.octopusden.octopus.automation.teamcity.buildchain.UnsupportedVcsTypeException
 import org.octopusden.octopus.components.registry.core.dto.BuildSystem
@@ -31,9 +40,19 @@ import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityBuildTy
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityBuildTypes
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityProject
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityProjects
+import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityProperty
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.locator.ProjectLocator
+import org.octopusden.octopus.infrastructure.teamcity.client.dto.locator.PropertyLocator
+import org.octopusden.octopus.infrastructure.teamcity.client.setProjectDescription
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainMarkerDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainState
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainStateDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.ConflictReason
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.CreateBuildChainRequest
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.ExtraStageDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.OlderChainDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.StageCheckout
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.AlreadyExistsException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.ForbiddenException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.NotFoundException
@@ -41,15 +60,30 @@ import org.octopusden.octopus.teamcityautomationservice.client.common.exception.
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.UnsupportedComponentException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.UpstreamException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.ValidationException
+import org.octopusden.octopus.teamcityautomationservice.config.BuildChainsProperties
 import org.octopusden.octopus.teamcityautomationservice.config.ComponentsRegistryProperties
 import org.octopusden.octopus.teamcityautomationservice.config.TeamcityProperties
 import java.util.UUID
+import org.octopusden.octopus.automation.teamcity.buildchain.StageCheckout as CoreStageCheckout
 import org.octopusden.octopus.components.registry.core.exceptions.NotFoundException as RegistryNotFoundException
+import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityProperties as ProjectParameters
 
 class BuildChainServiceImplTest {
     private val teamcityClient = mock<TeamcityClient>()
     private val creator = mock<BuildChainCreator>()
-    private val service = BuildChainServiceImpl(teamcityClient, creator, TEAMCITY_PROPERTIES, REGISTRY_PROPERTIES)
+    private val service = serviceAllowing()
+
+    private fun serviceAllowing(
+        parents: List<String> = listOf(PARENT),
+        templates: List<String> = listOf("UatTemplate"),
+    ) = BuildChainServiceImpl(
+        teamcityClient,
+        creator,
+        BuildChainConfig(),
+        BuildChainsProperties(allowedParentProjects = parents, allowedTemplates = templates),
+        TEAMCITY_PROPERTIES,
+        REGISTRY_PROPERTIES,
+    )
 
     @Test
     fun createsChainWithTheRequestInputs() {
@@ -63,21 +97,318 @@ class BuildChainServiceImplTest {
             dto,
         )
         verify(creator).create(
-            eq(BuildChainRequest(PARENT, COMPONENT, "1.0", createChecklist = false, createRcForce = true)),
+            eq(
+                BuildChainRequest(
+                    PARENT,
+                    COMPONENT,
+                    "1.0",
+                    createChecklist = false,
+                    createRcForce = true,
+                    projectId = FIXED_PROJECT_ID,
+                    projectName = "$COMPONENT 1.0",
+                ),
+            ),
             eq(parent()),
             any(),
         )
-        verify(teamcityClient, times(1)).getProject(any<ProjectLocator>())
+        verify(teamcityClient, times(2)).getProject(any<ProjectLocator>())
+    }
+
+    @Test
+    fun passesTheBranchSpecAndTheStagesAndReturnsTheirIds() {
+        givenParent()
+        whenever(creator.create(any(), any(), any())) doReturn
+            RESULT.copy(extraStageBuildTypeIds = listOf("${PROJECT_ID}_15", "${PROJECT_ID}_50"))
+        val order = listOf("COMPILE", "UAT", "RC", "RELEASE", "Deploy")
+
+        val dto = service.createBuildChain(
+            REQUEST.copy(
+                branchSpec = "+:refs/heads/*",
+                extraStages = listOf(
+                    ExtraStageDTO("UAT", "UatTemplate", StageCheckout.COMPILE, mapOf("COMPILE" to listOf("BUILD_VERSION"))),
+                    ExtraStageDTO("Deploy"),
+                ),
+                stageOrder = order,
+            ),
+        )
+
+        assertEquals(listOf("${PROJECT_ID}_15", "${PROJECT_ID}_50"), dto.extraStageBuildTypeIds)
+        verify(creator).create(
+            eq(
+                BuildChainRequest(
+                    PARENT,
+                    COMPONENT,
+                    "1.0",
+                    createChecklist = false,
+                    createRcForce = true,
+                    projectId = FIXED_PROJECT_ID,
+                    projectName = "$COMPONENT 1.0",
+                    branchSpec = "+:refs/heads/*",
+                    extraStages = listOf(
+                        ExtraStage("UAT", "UatTemplate", CoreStageCheckout.COMPILE, mapOf("COMPILE" to listOf("BUILD_VERSION"))),
+                        ExtraStage("Deploy"),
+                    ),
+                    stageOrder = order,
+                ),
+            ),
+            eq(parent()),
+            any(),
+        )
+    }
+
+    @Test
+    fun rejectsInvalidStageOrderBeforeCallingAnything() {
+        val e = assertThrows<ValidationException> {
+            service.createBuildChain(REQUEST.copy(stageOrder = listOf("COMPILE", "RELEASE", "RC")))
+        }
+
+        assertEquals("stageOrder has RELEASE before RC", e.message)
+        verifyNoInteractions(teamcityClient, creator)
+    }
+
+    @Test
+    fun rejectsInvalidParameterNameBeforeCallingAnything() {
+        val e = assertThrows<ValidationException> {
+            service.createBuildChain(
+                REQUEST.copy(extraStages = listOf(ExtraStageDTO("UAT", parametersFrom = mapOf("COMPILE" to listOf("A B"))))),
+            )
+        }
+
+        assertEquals("extra stage 'UAT' takes parameter 'A B', which is not letters, digits, '.', '_' or '-'", e.message)
+        verifyNoInteractions(teamcityClient, creator)
+    }
+
+    @Test
+    fun refusesAParentThatIsNotAllowedBeforeReadingAnything() {
+        givenSearchFinds()
+
+        val e = assertThrows<ForbiddenException> { service.createBuildChain(REQUEST.copy(parentProjectId = "Other")) }
+
+        assertEquals("Chains may not be created under project 'Other'", e.message)
+        verify(teamcityClient, never()).getProject(any<ProjectLocator>())
+        verifyNoInteractions(creator)
+    }
+
+    @Test
+    fun allowsAListedParentWithoutAskingTeamcity() {
+        givenParent()
+        whenever(creator.create(any(), any(), any())) doReturn RESULT
+
+        service.createBuildChain(REQUEST)
+
+        verify(teamcityClient, never()).getProjectsWithLocatorAndFields(
+            argThat { affectedProject != null },
+            any(),
+        )
+    }
+
+    @Test
+    fun allowsAParentBelowAListedProject() {
+        givenParent()
+        whenever(creator.create(any(), any(), any())) doReturn RESULT
+        val locator = argumentCaptor<ProjectLocator>()
+        whenever(teamcityClient.getProjectsWithLocatorAndFields(locator.capture(), eq("project(id,name,href,webUrl)"))) doReturn
+            TeamcityProjects(projects = listOf(TeamcityProject("Deep", "Deep", href = "", webUrl = "")))
+
+        serviceAllowing(parents = listOf("Root")).createBuildChain(REQUEST)
+
+        assertEquals(PARENT, locator.firstValue.id)
+        assertEquals("Root", locator.firstValue.affectedProject!!.id)
+        verify(creator).create(any(), any(), any())
+    }
+
+    @Test
+    fun refusesAParentBelowNoListedProject() {
+        givenSearchFinds()
+
+        val e = assertThrows<ForbiddenException> {
+            serviceAllowing(parents = listOf("Root")).createBuildChain(REQUEST)
+        }
+
+        assertEquals("Chains may not be created under project '$PARENT'", e.message)
+        verifyNoInteractions(creator)
+    }
+
+    @Test
+    fun allowsAParentBelowTheSecondListedProject() {
+        givenParent()
+        whenever(creator.create(any(), any(), any())) doReturn RESULT
+        whenever(
+            teamcityClient.getProjectsWithLocatorAndFields(argThat { affectedProject?.id == "First" }, eq("project(id,name,href,webUrl)")),
+        ) doReturn TeamcityProjects(projects = emptyList())
+        whenever(
+            teamcityClient.getProjectsWithLocatorAndFields(argThat { affectedProject?.id == "Second" }, eq("project(id,name,href,webUrl)")),
+        ) doReturn TeamcityProjects(projects = listOf(TeamcityProject(PARENT, PARENT, href = "", webUrl = "")))
+
+        serviceAllowing(parents = listOf("First", "Second")).createBuildChain(REQUEST)
+
+        verify(creator).create(any(), any(), any())
+    }
+
+    @Test
+    fun skipsAListedProjectThatDoesNotExistInTeamcity() {
+        givenParent()
+        whenever(creator.create(any(), any(), any())) doReturn RESULT
+        whenever(
+            teamcityClient.getProjectsWithLocatorAndFields(argThat { affectedProject?.id == "Typo" }, eq("project(id,name,href,webUrl)")),
+        ) doThrow feignException(404)
+        whenever(
+            teamcityClient.getProjectsWithLocatorAndFields(argThat { affectedProject?.id == "Second" }, eq("project(id,name,href,webUrl)")),
+        ) doReturn TeamcityProjects(projects = listOf(TeamcityProject(PARENT, PARENT, href = "", webUrl = "")))
+
+        serviceAllowing(parents = listOf("Typo", "Second")).createBuildChain(REQUEST)
+
+        verify(creator).create(any(), any(), any())
+    }
+
+    @Test
+    fun refusesAParentWhenTheOnlyListedProjectDoesNotExist() {
+        whenever(teamcityClient.getProjectsWithLocatorAndFields(any(), any())) doThrow feignException(404)
+
+        val e = assertThrows<ForbiddenException> { serviceAllowing(parents = listOf("Typo")).createBuildChain(REQUEST) }
+
+        assertEquals("Chains may not be created under project '$PARENT'", e.message)
+        verifyNoInteractions(creator)
+    }
+
+    @Test
+    fun mapsFailedParentCheckToUpstream() {
+        whenever(teamcityClient.getProjectsWithLocatorAndFields(any(), any())) doThrow feignException(500)
+
+        val e = assertThrows<UpstreamException> { serviceAllowing(parents = listOf("Root")).createBuildChain(REQUEST) }
+
+        assertEquals("TeamCity answered HTTP 500", e.message)
+        verifyNoInteractions(creator)
+    }
+
+    @Test
+    fun allowsNoParentWhenNoneIsConfigured() {
+        assertThrows<ForbiddenException> { serviceAllowing(parents = emptyList()).createBuildChain(REQUEST) }
+
+        verifyNoInteractions(teamcityClient, creator)
+    }
+
+    @Test
+    fun refusesATemplateThatIsNotAllowedBeforeReadingAnything() {
+        val e = assertThrows<ForbiddenException> {
+            service.createBuildChain(REQUEST.copy(extraStages = listOf(ExtraStageDTO("UAT", "OtherTemplate"))))
+        }
+
+        assertEquals("Template 'OtherTemplate' may not be used by an extra stage", e.message)
+        verifyNoInteractions(teamcityClient, creator)
+    }
+
+    @Test
+    fun allowsATemplateOfTheServicesOwnConfigWithoutListingIt() {
+        givenParent()
+        whenever(creator.create(any(), any(), any())) doReturn RESULT
+
+        serviceAllowing(templates = emptyList())
+            .createBuildChain(REQUEST.copy(extraStages = listOf(ExtraStageDTO("Again", BuildChainConfig.DEFAULT_RELEASE_TEMPLATE))))
+
+        verify(creator).create(any(), any(), any())
     }
 
     @Test
     fun refusesExistingProjectBeforeCreatingAnything() {
-        givenParent(TeamcityProject(PROJECT_ID, COMPONENT, href = "", webUrl = ""))
+        givenParent(TeamcityProject(PROJECT_ID, "$COMPONENT 1.0", href = "", webUrl = ""))
 
         val e = assertThrows<AlreadyExistsException> { service.createBuildChain(REQUEST) }
 
         assertEquals(PROJECT_ID, e.projectId)
-        assertTrue(e.message!!.contains("Delete it in TeamCity"))
+        assertTrue(e.message!!.contains("A project named '$COMPONENT 1.0' already exists under '$PARENT' as '$PROJECT_ID'"))
+        verify(creator, never()).create(any(), any(), any())
+    }
+
+    @Test
+    fun aSiblingNamedOnlyAfterTheComponentDoesNotBlockANewVersionLine() {
+        givenParent(TeamcityProject(PROJECT_ID, COMPONENT, href = "", webUrl = ""))
+        whenever(creator.create(any(), any(), any())) doReturn
+            BuildChainResult(FIXED_PROJECT_ID, "${FIXED_PROJECT_ID}_10", null, null, "${FIXED_PROJECT_ID}_40")
+
+        service.createBuildChain(REQUEST)
+
+        verify(creator).create(any(), any(), any())
+    }
+
+    @Test
+    fun refusesProjectAtTheFixedIdBeforeCreatingAnything() {
+        givenParent()
+        whenever(teamcityClient.getProject(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID))) doReturn
+            TeamcityProject(FIXED_PROJECT_ID, COMPONENT, href = "", webUrl = "")
+
+        val e = assertThrows<AlreadyExistsException> { service.createBuildChain(REQUEST) }
+
+        assertEquals(FIXED_PROJECT_ID, e.projectId)
+        assertEquals(ConflictReason.FIXED_ID_TAKEN, e.reason)
+        assertTrue(e.message!!.contains(FIXED_PROJECT_ID))
+        verify(creator, never()).create(any(), any(), any())
+    }
+
+    @Test
+    fun refusesOlderChainBeforeCreatingAnything() {
+        givenParent()
+        givenSearchFinds(olderChain("Old_1"), olderChain("Old_2"))
+
+        val e = assertThrows<AlreadyExistsException> { service.createBuildChain(REQUEST) }
+
+        assertEquals("Old_1", e.projectId)
+        assertEquals(ConflictReason.OLDER_CHAIN, e.reason)
+        assertTrue(e.message!!.contains("Old_1"))
+        verify(creator, never()).create(any(), any(), any())
+    }
+
+    @Test
+    fun doesNotTakeInheritedParametersForAnOlderChain() {
+        givenParent()
+        givenSearchFinds(
+            olderChain("Inherited_Name", nameInherited = true),
+            olderChain("Inherited_Version", versionInherited = true),
+        )
+        whenever(creator.create(any(), any(), any())) doReturn RESULT
+
+        service.createBuildChain(REQUEST)
+
+        verify(creator).create(any(), any(), any())
+    }
+
+    @Test
+    fun doesNotTakeAnotherMinorVersionForAnOlderChain() {
+        givenParent()
+        givenSearchFinds(olderChain("Other_Version", version = "2.0"))
+        whenever(creator.create(any(), any(), any())) doReturn RESULT
+
+        service.createBuildChain(REQUEST)
+
+        verify(creator).create(any(), any(), any())
+    }
+
+    @Test
+    fun searchesOlderChainsByTheComponentNameOnly() {
+        givenParent()
+        whenever(creator.create(any(), any(), any())) doReturn RESULT
+
+        service.createBuildChain(REQUEST)
+
+        val locator = argumentCaptor<ProjectLocator>()
+        val fields = argumentCaptor<String>()
+        verify(teamcityClient).getProjectsWithLocatorAndFields(locator.capture(), fields.capture())
+        assertEquals(
+            listOf("COMPONENT_NAME" to COMPONENT),
+            locator.firstValue.parameter!!.map { it.name to it.value },
+        )
+        assertTrue(locator.firstValue.parameter!!.all { it.matchType == PropertyLocator.MatchType.EQUALS })
+        assertEquals("project(id,name,href,webUrl,parentProjectId,parameters(property(name,value,inherited)))", fields.firstValue)
+    }
+
+    @Test
+    fun mapsFailedOlderChainSearchToUpstream() {
+        givenParent()
+        whenever(teamcityClient.getProjectsWithLocatorAndFields(any(), any())) doThrow feignException(500)
+
+        val e = assertThrows<UpstreamException> { service.createBuildChain(REQUEST) }
+
+        assertEquals("TeamCity answered HTTP 500", e.message)
         verify(creator, never()).create(any(), any(), any())
     }
 
@@ -87,6 +418,15 @@ class BuildChainServiceImplTest {
 
         assertEquals("componentName has leading or trailing whitespace: 'component '", e.message)
         verify(teamcityClient, never()).getProject(any<ProjectLocator>())
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["1_2", "1-2", "1 2", "1.0/", "1.é"])
+    fun rejectsMinorVersionThatCannotMapOneToOneBeforeCallingAnything(minorVersion: String) {
+        val e = assertThrows<ValidationException> { service.createBuildChain(REQUEST.copy(minorVersion = minorVersion)) }
+
+        assertEquals("minorVersion: must contain only letters, digits and '.'", e.message)
+        verifyNoInteractions(teamcityClient, creator)
     }
 
     @Test
@@ -206,20 +546,21 @@ class BuildChainServiceImplTest {
         val e = assertThrows<IllegalStateException> { service.createBuildChain(REQUEST) }
 
         assertSame(failure, e)
-        verify(teamcityClient, times(1)).getProject(any<ProjectLocator>())
+        verify(teamcityClient, times(2)).getProject(any<ProjectLocator>())
     }
 
     @Test
     fun doesNotClaimAProjectAnotherRequestCreated() {
-        whenever(teamcityClient.getProject(any<ProjectLocator>())).thenReturn(
-            parent(),
-            parent(TeamcityProject(PROJECT_ID, COMPONENT, href = "", webUrl = "")),
-        )
+        givenParent()
+        whenever(teamcityClient.getProject(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID)))
+            .thenThrow(feignException(404))
+            .thenReturn(TeamcityProject(FIXED_PROJECT_ID, COMPONENT, href = "", webUrl = ""))
         whenever(creator.create(any(), any(), any())) doThrow feignException(400, "$TEAMCITY_URL/app/rest/projects")
 
         val e = assertThrows<AlreadyExistsException> { service.createBuildChain(REQUEST) }
 
-        assertEquals(PROJECT_ID, e.projectId)
+        assertEquals(FIXED_PROJECT_ID, e.projectId)
+        assertEquals(ConflictReason.FIXED_ID_TAKEN, e.reason)
         assertTrue(e.message!!.contains("by another request"))
     }
 
@@ -238,6 +579,8 @@ class BuildChainServiceImplTest {
         val nested = BuildChainServiceImpl(
             teamcityClient,
             creator,
+            BuildChainConfig(),
+            BuildChainsProperties(allowedParentProjects = listOf(PARENT)),
             TeamcityProperties("http://host/teamcity", USERNAME, PASSWORD),
             ComponentsRegistryProperties("http://host"),
         )
@@ -248,6 +591,164 @@ class BuildChainServiceImplTest {
         assertEquals("TeamCity answered HTTP 500", e.message)
     }
 
+    @Test
+    fun writesTheIncompleteMarkerWhenTheProjectIsCreatedAndTheCompleteOneLast() {
+        givenParent()
+        givenCreatorCreatesTheProjectAndReturns(RESULT)
+
+        service.createBuildChain(REQUEST)
+
+        inOrder(teamcityClient) {
+            verify(teamcityClient).setProjectDescription(ProjectLocatorMatcher.withId(PROJECT_ID), eq(INCOMPLETE_MARKER))
+            verify(teamcityClient).setProjectDescription(ProjectLocatorMatcher.withId(PROJECT_ID), eq(COMPLETE_MARKER))
+        }
+    }
+
+    @Test
+    fun reportsTheProjectWhenTheCompleteMarkerCannotBeWritten() {
+        val failure = feignException(500)
+        givenParent()
+        givenCreatorCreatesTheProjectAndReturns(RESULT)
+        whenever(teamcityClient.setProjectDescription(ProjectLocatorMatcher.withId(PROJECT_ID), eq(COMPLETE_MARKER))) doThrow failure
+
+        val e = assertThrows<PartiallyCreatedException> { service.createBuildChain(REQUEST) }
+
+        assertEquals(PROJECT_ID, e.projectId)
+        assertSame(failure, e.cause)
+    }
+
+    @Test
+    fun readsAbsentWithoutOlderChains() {
+        givenNothingAtTheFixedId()
+
+        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
+
+        assertEquals(BuildChainStateDTO(FIXED_PROJECT_ID, BuildChainState.ABSENT), state)
+        assertOnlyRead()
+    }
+
+    @Test
+    fun readsAbsentListingEveryOlderChainWithItsParent() {
+        givenNothingAtTheFixedId()
+        givenSearchFinds(
+            olderChain("Old_1", parentProjectId = "Parent_1"),
+            olderChain("Old_2", parentProjectId = "Parent_2"),
+            olderChain("Inherited_Name", nameInherited = true),
+        )
+
+        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
+
+        assertEquals(BuildChainState.ABSENT, state.state)
+        assertEquals(listOf(OlderChainDTO("Old_1", "Parent_1"), OlderChainDTO("Old_2", "Parent_2")), state.olderChains)
+        assertOnlyRead()
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = ["created by hand", "octopus-provisioning:v1 componentId=not-a-uuid", UNREADABLE_MARKER, INCOMPLETE_MARKER])
+    fun readsIncompleteWhenTheDescriptionIsNotACompleteMarker(description: String?) {
+        givenProjectAtTheFixedId(description, PARENT)
+
+        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
+
+        assertEquals(BuildChainState.INCOMPLETE, state.state)
+        assertEquals(PARENT, state.parentProjectId)
+        assertEquals(emptyList<OlderChainDTO>(), state.olderChains)
+        assertOnlyRead()
+    }
+
+    @Test
+    fun readsIncompleteWithTheMarkerOfAnUnfinishedChain() {
+        givenProjectAtTheFixedId(INCOMPLETE_MARKER, PARENT)
+
+        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
+
+        assertEquals(BuildChainMarkerDTO(COMPONENT_ID, "1.0", PARENT, "test@1"), state.marker)
+    }
+
+    @Test
+    fun readsCompleteWithTheMarkerMapped() {
+        givenProjectAtTheFixedId(COMPLETE_MARKER, PARENT)
+
+        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
+
+        assertEquals(
+            BuildChainStateDTO(
+                FIXED_PROJECT_ID,
+                BuildChainState.COMPLETE,
+                PARENT,
+                BuildChainMarkerDTO(COMPONENT_ID, "1.0", PARENT, "test@1"),
+            ),
+            state,
+        )
+        // A project at the fixed id is not searched for older chains.
+        verify(teamcityClient, never()).getProjectsWithLocatorAndFields(any(), any())
+        assertOnlyRead()
+    }
+
+    @Test
+    fun readsTheActualParentOfAMovedProject() {
+        givenProjectAtTheFixedId(COMPLETE_MARKER, "Moved_To")
+
+        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
+
+        assertEquals("Moved_To", state.parentProjectId)
+        assertEquals(PARENT, state.marker!!.parentProjectId)
+    }
+
+    @Test
+    fun rejectsMinorVersionThatCannotMapOneToOneWhenReadingBeforeCallingAnything() {
+        assertThrows<ValidationException> { service.getBuildChainState(COMPONENT_ID, "1_0", COMPONENT) }
+
+        verifyNoInteractions(teamcityClient, creator)
+    }
+
+    @Test
+    fun mapsMissingPermissionWhenReadingToForbiddenWithoutAParent() {
+        whenever(teamcityClient.getProject(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID))) doThrow feignException(403)
+
+        val e = assertThrows<ForbiddenException> { service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT) }
+
+        assertEquals("The service's TeamCity account has no permission for this operation", e.message)
+    }
+
+    @Test
+    fun mapsUnreachableTeamcityWhenReadingToUpstream() {
+        whenever(teamcityClient.getProject(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID))) doThrow feignException(500)
+
+        val e = assertThrows<UpstreamException> { service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT) }
+
+        assertEquals("TeamCity answered HTTP 500", e.message)
+    }
+
+    private fun givenNothingAtTheFixedId() {
+        whenever(teamcityClient.getProject(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID))) doThrow feignException(404)
+        givenSearchFinds()
+    }
+
+    private fun givenProjectAtTheFixedId(
+        description: String?,
+        parentProjectId: String,
+    ) {
+        whenever(teamcityClient.getProject(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID))) doReturn
+            TeamcityProject(FIXED_PROJECT_ID, COMPONENT, parentProjectId, null, "", "", null, null, null, null, null, description)
+    }
+
+    /** Reading the state changes nothing in TeamCity. */
+    private fun assertOnlyRead() {
+        verify(teamcityClient, never()).setProjectDescription(any<ProjectLocator>(), any())
+        verifyNoInteractions(creator)
+    }
+
+    /** The creator reports the project, and by then the incomplete marker must be written: nothing else exists yet. */
+    private fun givenCreatorCreatesTheProjectAndReturns(result: BuildChainResult) {
+        whenever(creator.create(any(), any(), any())).thenAnswer { invocation ->
+            invocation.getArgument<(TeamcityProject) -> Unit>(2)(TeamcityProject(PROJECT_ID, COMPONENT, href = "", webUrl = ""))
+            verify(teamcityClient).setProjectDescription(ProjectLocatorMatcher.withId(PROJECT_ID), eq(INCOMPLETE_MARKER))
+            result
+        }
+    }
+
     private fun givenCreatorFailsAfterCreating(failure: Exception) {
         whenever(creator.create(any(), any(), any())).thenAnswer { invocation ->
             invocation.getArgument<(TeamcityProject) -> Unit>(2)(TeamcityProject(PROJECT_ID, COMPONENT, href = "", webUrl = ""))
@@ -255,9 +756,36 @@ class BuildChainServiceImplTest {
         }
     }
 
+    /** The parent exists with these children, and nothing is at the fixed id or matches an older chain. */
     private fun givenParent(vararg children: TeamcityProject) {
-        whenever(teamcityClient.getProject(any<ProjectLocator>())) doReturn parent(*children)
+        whenever(teamcityClient.getProject(ProjectLocatorMatcher.withId(PARENT))) doReturn parent(*children)
+        whenever(teamcityClient.getProject(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID))) doThrow feignException(404)
+        givenSearchFinds()
     }
+
+    private fun givenSearchFinds(vararg projects: TeamcityProject) {
+        whenever(teamcityClient.getProjectsWithLocatorAndFields(any(), any())) doReturn TeamcityProjects(projects = projects.toList())
+    }
+
+    private fun olderChain(
+        id: String,
+        nameInherited: Boolean = false,
+        versionInherited: Boolean = false,
+        parentProjectId: String? = null,
+        version: String = "1.0",
+    ) = TeamcityProject(
+        id,
+        id,
+        parentProjectId,
+        href = "",
+        webUrl = "",
+        parameters = ProjectParameters(
+            listOf(
+                TeamcityProperty("COMPONENT_NAME", COMPONENT, nameInherited, null),
+                TeamcityProperty("PROJECT_VERSION", version, versionInherited, null),
+            ),
+        ),
+    )
 
     private fun parent(vararg children: TeamcityProject) =
         TeamcityProject(PARENT, PARENT, href = "", webUrl = "", projects = TeamcityProjects(projects = children.toList()))
@@ -287,6 +815,14 @@ class BuildChainServiceImplTest {
         private const val PARENT = "Parent"
         private const val COMPONENT = "component"
         private const val PROJECT_ID = "Parent_Component"
+        private val COMPONENT_ID = UUID.fromString("0b9c6c1e-3f4a-4d2b-8e57-6a1d2c3b4e5f")
+        private const val FIXED_PROJECT_ID = "C_0b9c6c1e3f4a4d2b8e576a1d2c3b4e5f_1_0"
+
+        private const val MARKER_PREFIX = "octopus-provisioning:v1 componentId=0b9c6c1e-3f4a-4d2b-8e57-6a1d2c3b4e5f " +
+            "minorVersion=1.0 parentProjectId=Parent provisioningConfiguration=test@1"
+        private const val INCOMPLETE_MARKER = "$MARKER_PREFIX state=incomplete"
+        private const val COMPLETE_MARKER = "$MARKER_PREFIX state=complete"
+        private const val UNREADABLE_MARKER = "$MARKER_PREFIX state=other"
 
         private const val USERNAME = "service-account"
 
@@ -299,6 +835,8 @@ class BuildChainServiceImplTest {
             parentProjectId = PARENT,
             component = COMPONENT,
             minorVersion = "1.0",
+            componentId = COMPONENT_ID,
+            provisioningConfiguration = "test@1",
             createChecklist = false,
             createRcForce = true,
         )

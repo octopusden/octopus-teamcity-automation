@@ -24,6 +24,13 @@ class GitVcsRootSpecTest {
     }
 
     @Test
+    fun buildChainWatchesTheGivenBranchSpec() {
+        val properties = GitVcsRootSpec.BUILD_CHAIN.properties("git@host:org/repo.git", "refs/heads/main", "+:refs/heads/release/*")
+
+        Assertions.assertEquals("+:refs/heads/release/*", properties.properties.single { it.name == "teamcity:branchSpec" }.value)
+    }
+
+    @Test
     fun replacementWatchesEveryBranchWithTheCheckoutSettingsItAlwaysHad() {
         Assertions.assertEquals(
             shared +

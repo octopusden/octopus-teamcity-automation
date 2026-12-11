@@ -9,6 +9,9 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
 import org.octopusden.octopus.infrastructure.teamcity.client.ConfigurationType
 import org.octopusden.octopus.infrastructure.teamcity.client.deleteBuildType
+import org.octopusden.octopus.infrastructure.teamcity.client.deleteProject
+import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityCreateProject
+import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityLinkProject
 import org.octopusden.octopus.infrastructure.teamcity.client.getBuildSteps
 import org.octopusden.octopus.infrastructure.teamcity.client.getBuildTypes
 import org.octopusden.octopus.infrastructure.teamcity.client.getProject
@@ -22,8 +25,15 @@ import org.octopusden.octopus.teamcityautomationservice.TeamcityServer.Companion
 import org.octopusden.octopus.teamcityautomationservice.TeamcityServer.Companion.TEST_USER
 import org.octopusden.octopus.teamcityautomationservice.TeamcityServer.Companion.TEST_USER_2
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainMarkerDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainState
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainStateDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.ConflictReason
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.CreateBuildChainRequest
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.ExtraStageDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.OlderChainDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.AlreadyExistsException
+import org.octopusden.octopus.teamcityautomationservice.client.common.exception.ForbiddenException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.NotFoundException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.PartiallyCreatedException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.UnsupportedComponentException
@@ -36,6 +46,7 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.util.Base64
+import java.util.UUID
 
 /**
  * Calls the deployed service through its client against TeamCity 2022/2026 and the Components
@@ -48,13 +59,24 @@ class BuildChainFuncTest {
         createChecklist: Boolean = true,
         createRcForce: Boolean = false,
         parentProjectId: String = PARENT_PROJECT,
+        extraStages: List<ExtraStageDTO> = emptyList(),
+        stageOrder: List<String>? = null,
     ) = CreateBuildChainRequest(
         parentProjectId = parentProjectId,
         component = component,
         minorVersion = "1.0",
+        componentId = componentIdOf(component),
+        provisioningConfiguration = "test@1",
         createChecklist = createChecklist,
         createRcForce = createRcForce,
+        extraStages = extraStages,
+        stageOrder = stageOrder,
     )
+
+    /** One component id per component name: the project id is fixed by it, so two requests must not share one. */
+    private fun componentIdOf(component: String) = UUID.nameUUIDFromBytes(component.toByteArray())
+
+    private fun projectIdOf(component: String) = "C_${componentIdOf(component).toString().replace("-", "")}_1_0"
 
     @ParameterizedTest
     @MethodSource("servers")
@@ -63,7 +85,8 @@ class BuildChainFuncTest {
 
         val chain = server.service.createBuildChain(request("ee-component"))
 
-        val projectId = "${PARENT_PROJECT}_EeComponent"
+        val projectId = projectIdOf("ee-component")
+        Assertions.assertEquals("C_${componentIdOf("ee-component").toString().replace("-", "")}_1_0", chain.projectId)
         Assertions.assertEquals(
             BuildChainDTO(
                 projectId = projectId,
@@ -76,6 +99,12 @@ class BuildChainFuncTest {
         )
         val tc = server.client
         Assertions.assertEquals(PARENT_PROJECT, tc.getProject(projectId).parentProjectId)
+        Assertions.assertEquals("ee-component 1.0", tc.getProject(projectId).name)
+        Assertions.assertEquals(
+            "octopus-provisioning:v1 componentId=${componentIdOf("ee-component")} minorVersion=1.0 " +
+                "parentProjectId=$PARENT_PROJECT provisioningConfiguration=test@1 state=complete",
+            tc.getProject(projectId).description,
+        )
         Assertions.assertEquals(4, tc.getBuildTypes(projectId).buildTypes.size)
         Assertions.assertEquals(MAVEN_COMPILE_TEMPLATE, server.templateOf(chain.compileBuildTypeId))
         Assertions.assertEquals(RC_TEMPLATE, server.templateOf(chain.rcBuildTypeId))
@@ -107,7 +136,7 @@ class BuildChainFuncTest {
         val chain = server.service.createBuildChain(request("ee-component", createChecklist = false))
 
         Assertions.assertNull(chain.checklistBuildTypeId)
-        Assertions.assertEquals("${PARENT_PROJECT}_EeComponent_30ReleaseManual", chain.releaseBuildTypeId)
+        Assertions.assertEquals("${projectIdOf("ee-component")}_30ReleaseManual", chain.releaseBuildTypeId)
         Assertions.assertEquals(
             3,
             server.client
@@ -145,9 +174,30 @@ class BuildChainFuncTest {
 
         val chain = server.service.createBuildChain(request("ie-component", createChecklist = false, createRcForce = true))
 
-        Assertions.assertEquals("${PARENT_PROJECT}_IeComponent_20ReleaseCandidateManual", chain.rcBuildTypeId)
+        Assertions.assertEquals("${projectIdOf("ie-component")}_20ReleaseCandidateManual", chain.rcBuildTypeId)
         Assertions.assertNull(chain.checklistBuildTypeId)
         Assertions.assertEquals(chain.rcBuildTypeId, server.dependencyOf(chain.releaseBuildTypeId))
+    }
+
+    @ParameterizedTest
+    @MethodSource("servers")
+    fun placesExtraStagesInTheRequestedOrder(server: TeamcityServer) {
+        server.resetParentProject()
+
+        val chain = server.service.createBuildChain(
+            request(
+                "ee-component",
+                createChecklist = false,
+                extraStages = listOf(ExtraStageDTO("UAT"), ExtraStageDTO("Deploy to Production")),
+                stageOrder = listOf("COMPILE", "UAT", "RC", "RELEASE", "Deploy to Production"),
+            ),
+        )
+
+        val (uat, deploy) = chain.extraStageBuildTypeIds
+        Assertions.assertEquals(2, chain.extraStageBuildTypeIds.size)
+        Assertions.assertEquals(chain.compileBuildTypeId, server.dependencyOf(uat))
+        Assertions.assertEquals(uat, server.dependencyOf(chain.rcBuildTypeId))
+        Assertions.assertEquals(chain.releaseBuildTypeId, server.dependencyOf(deploy))
     }
 
     /** ee-component: owner `testuser`, release managers `testuser,testuser2` — each granted once. */
@@ -171,7 +221,7 @@ class BuildChainFuncTest {
 
         val chain = server.service.createBuildChain(request("nonexistent-user-component"))
 
-        Assertions.assertEquals("${PARENT_PROJECT}_NonexistentUserComponent", chain.projectId)
+        Assertions.assertEquals(projectIdOf("nonexistent-user-component"), chain.projectId)
     }
 
     @ParameterizedTest
@@ -216,12 +266,101 @@ class BuildChainFuncTest {
         }
 
         Assertions.assertEquals(first.projectId, e.projectId)
+        Assertions.assertEquals(ConflictReason.FIXED_ID_TAKEN, e.reason)
         Assertions.assertEquals(
             4,
             server.client
                 .getBuildTypes(first.projectId)
                 .buildTypes.size,
         )
+    }
+
+    /** A chain made before ids were fixed: another parent, own parameters, no fixed id. */
+    @ParameterizedTest
+    @MethodSource("servers")
+    fun rejectsOlderChainWithoutCreatingAnything(server: TeamcityServer) {
+        server.resetParentProject()
+        val olderChain = "OlderChainOfEeComponent"
+        runCatching { server.client.deleteProject(olderChain) }
+        server.client.createProject(TeamcityCreateProject(olderChain, olderChain, TeamcityLinkProject("RDDepartment")))
+        try {
+            server.client.setParameter(ConfigurationType.PROJECT, olderChain, "COMPONENT_NAME", "ee-component")
+            server.client.setParameter(ConfigurationType.PROJECT, olderChain, "PROJECT_VERSION", "1.0")
+
+            val e = Assertions.assertThrows(AlreadyExistsException::class.java) {
+                server.service.createBuildChain(request("ee-component"))
+            }
+
+            Assertions.assertEquals(ConflictReason.OLDER_CHAIN, e.reason)
+            Assertions.assertEquals(olderChain, e.projectId)
+            server.assertNoProject(projectIdOf("ee-component"))
+        } finally {
+            server.client.deleteProject(olderChain)
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("servers")
+    fun readsTheStateBeforeAndAfterCreating(server: TeamcityServer) {
+        server.resetParentProject()
+        val request = request("ee-component")
+        val projectId = projectIdOf("ee-component")
+
+        Assertions.assertEquals(
+            BuildChainStateDTO(projectId, BuildChainState.ABSENT),
+            server.service.getBuildChainState(request.componentId, "1.0", "ee-component"),
+        )
+        server.service.createBuildChain(request)
+
+        Assertions.assertEquals(
+            BuildChainStateDTO(
+                projectId,
+                BuildChainState.COMPLETE,
+                PARENT_PROJECT,
+                BuildChainMarkerDTO(request.componentId, "1.0", PARENT_PROJECT, "test@1"),
+            ),
+            server.service.getBuildChainState(request.componentId, "1.0", "ee-component"),
+        )
+    }
+
+    @ParameterizedTest
+    @MethodSource("servers")
+    fun readsAbsentListingAnOlderChain(server: TeamcityServer) {
+        server.resetParentProject()
+        val olderChain = "OlderChainOfEeComponent"
+        runCatching { server.client.deleteProject(olderChain) }
+        server.client.createProject(TeamcityCreateProject(olderChain, olderChain, TeamcityLinkProject("RDDepartment")))
+        try {
+            server.client.setParameter(ConfigurationType.PROJECT, olderChain, "COMPONENT_NAME", "ee-component")
+            server.client.setParameter(ConfigurationType.PROJECT, olderChain, "PROJECT_VERSION", "1.0")
+
+            val state = server.service.getBuildChainState(componentIdOf("ee-component"), "1.0", "ee-component")
+
+            Assertions.assertEquals(
+                BuildChainStateDTO(
+                    projectIdOf("ee-component"),
+                    BuildChainState.ABSENT,
+                    olderChains = listOf(OlderChainDTO(olderChain, "RDDepartment")),
+                ),
+                state,
+            )
+            server.assertNoProject(projectIdOf("ee-component"))
+        } finally {
+            server.client.deleteProject(olderChain)
+        }
+    }
+
+    /** A project made by hand at the fixed id has no marker to say it was finished. */
+    @ParameterizedTest
+    @MethodSource("servers")
+    fun readsIncompleteForAProjectWithoutAMarker(server: TeamcityServer) {
+        server.resetParentProject()
+        val projectId = projectIdOf("ee-component")
+        server.client.createProject(TeamcityCreateProject(projectId, projectId, TeamcityLinkProject(PARENT_PROJECT)))
+
+        val state = server.service.getBuildChainState(componentIdOf("ee-component"), "1.0", "ee-component")
+
+        Assertions.assertEquals(BuildChainStateDTO(projectId, BuildChainState.INCOMPLETE, PARENT_PROJECT), state)
     }
 
     @ParameterizedTest
@@ -234,7 +373,7 @@ class BuildChainFuncTest {
         }
 
         Assertions.assertTrue(e.message!!.startsWith("Unsupported build system: "), e.message)
-        server.assertNoProject("${PARENT_PROJECT}_NotSupportedComponent")
+        server.assertNoProject(projectIdOf("not-supported-component"))
     }
 
     /** two-vcs-root-component has two roots without a Checkout Directory. */
@@ -248,7 +387,7 @@ class BuildChainFuncTest {
         }
 
         Assertions.assertTrue(e.message!!.contains("more than one VCS root has no Checkout Directory"), e.message)
-        server.assertNoProject("${PARENT_PROJECT}_TwoVcsRootComponent")
+        server.assertNoProject(projectIdOf("two-vcs-root-component"))
     }
 
     /** The service instance with a wrong password: TeamCity's 401 is the service's problem, not the caller's. */
@@ -263,7 +402,7 @@ class BuildChainFuncTest {
 
         Assertions.assertEquals("The service's TeamCity account was rejected by TeamCity", e.message)
         Assertions.assertFalse(e.message!!.contains(WRONG_PASSWORD))
-        server.assertNoProject("${PARENT_PROJECT}_EeComponent")
+        server.assertNoProject(projectIdOf("ee-component"))
     }
 
     @ParameterizedTest
@@ -274,7 +413,7 @@ class BuildChainFuncTest {
         Assertions.assertThrows(NotFoundException::class.java) {
             server.service.createBuildChain(request("unknown-component"))
         }
-        server.assertNoProject("${PARENT_PROJECT}_UnknownComponent")
+        server.assertNoProject(projectIdOf("unknown-component"))
     }
 
     @ParameterizedTest
@@ -289,6 +428,31 @@ class BuildChainFuncTest {
         Assertions.assertEquals("TeamCity project 'UnknownParent' not found", e.message)
     }
 
+    /** The ft allows only TestTeamcityAutomation and UnknownParent. */
+    @ParameterizedTest
+    @MethodSource("servers")
+    fun refusesAParentThatIsNotAllowedWithoutCreatingAnything(server: TeamcityServer) {
+        server.resetParentProject()
+
+        Assertions.assertThrows(ForbiddenException::class.java) {
+            server.service.createBuildChain(request("ee-component", parentProjectId = "NotAllowedParent"))
+        }
+
+        server.assertNoProject(projectIdOf("ee-component"))
+    }
+
+    @ParameterizedTest
+    @MethodSource("servers")
+    fun refusesAnExtraStageTemplateThatIsNotAllowedWithoutCreatingAnything(server: TeamcityServer) {
+        server.resetParentProject()
+
+        Assertions.assertThrows(ForbiddenException::class.java) {
+            server.service.createBuildChain(request("ee-component", extraStages = listOf(ExtraStageDTO("UAT", "NotAllowedTemplate"))))
+        }
+
+        server.assertNoProject(projectIdOf("ee-component"))
+    }
+
     /** Without the release template, creation fails after the project and the first configurations exist. */
     @ParameterizedTest
     @MethodSource("servers")
@@ -300,7 +464,7 @@ class BuildChainFuncTest {
             server.service.createBuildChain(request("ee-component"))
         }
 
-        val projectId = "${PARENT_PROJECT}_EeComponent"
+        val projectId = projectIdOf("ee-component")
         Assertions.assertEquals(projectId, e.projectId)
         Assertions.assertEquals(
             server.client
@@ -412,6 +576,9 @@ class BuildChainFuncTest {
                     override fun getConnectTimeoutInMillis() = 10_000
 
                     override fun getReadTimeoutInMillis() = 120_000
+
+                    // The ft service runs with auth-server.disabled, so it accepts any token.
+                    override fun getBearerToken() = "ft-token"
                 },
             )
 

@@ -50,6 +50,9 @@ data class TeamcityServer(
                 override fun getConnectTimeoutInMillis() = 10_000
 
                 override fun getReadTimeoutInMillis() = 120_000
+
+                // The ft service runs with auth-server.disabled, so it accepts any token.
+                override fun getBearerToken() = "ft-token"
             },
         )
 

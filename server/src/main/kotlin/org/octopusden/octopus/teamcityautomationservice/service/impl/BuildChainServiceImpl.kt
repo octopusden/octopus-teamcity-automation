@@ -1,28 +1,35 @@
 package org.octopusden.octopus.teamcityautomationservice.service.impl
 
 import feign.FeignException
+import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainConfig
 import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainCreator
 import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainException
-import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainRequest
-import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainResult
 import org.octopusden.octopus.infrastructure.teamcity.client.TeamcityClient
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityProject
+import org.octopusden.octopus.infrastructure.teamcity.client.dto.locator.ProjectLocator
+import org.octopusden.octopus.infrastructure.teamcity.client.dto.locator.PropertyLocator
 import org.octopusden.octopus.infrastructure.teamcity.client.getBuildTypes
 import org.octopusden.octopus.infrastructure.teamcity.client.getProject
+import org.octopusden.octopus.infrastructure.teamcity.client.setProjectDescription
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainState
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainStateDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.ConflictReason
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.CreateBuildChainRequest
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.OlderChainDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.AlreadyExistsException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.ForbiddenException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.NotFoundException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.PartiallyCreatedException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.UnsupportedComponentException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.UpstreamException
-import org.octopusden.octopus.teamcityautomationservice.client.common.exception.ValidationException
+import org.octopusden.octopus.teamcityautomationservice.config.BuildChainsProperties
 import org.octopusden.octopus.teamcityautomationservice.config.ComponentsRegistryProperties
 import org.octopusden.octopus.teamcityautomationservice.config.TeamcityProperties
 import org.octopusden.octopus.teamcityautomationservice.service.BuildChainService
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
+import java.util.UUID
 import org.octopusden.octopus.components.registry.core.exceptions.NotFoundException as RegistryNotFoundException
 
 /**
@@ -34,6 +41,8 @@ import org.octopusden.octopus.components.registry.core.exceptions.NotFoundExcept
 class BuildChainServiceImpl(
     private val teamcityClient: TeamcityClient,
     private val buildChainCreator: BuildChainCreator,
+    buildChainConfig: BuildChainConfig,
+    private val buildChainsProperties: BuildChainsProperties,
     teamcityProperties: TeamcityProperties,
     componentsRegistryProperties: ComponentsRegistryProperties,
 ) : BuildChainService {
@@ -41,6 +50,10 @@ class BuildChainServiceImpl(
         baseUrlOf(teamcityProperties.url, "teamcity.url"),
         baseUrlOf(componentsRegistryProperties.url, "components-registry.url"),
     )
+
+    private val allowedTemplates = buildChainsProperties.allowedTemplates + with(buildChainConfig) {
+        listOf(gradleCompileTemplate, mavenCompileTemplate, rcTemplate, checklistTemplate, releaseTemplate)
+    }
 
     // Whatever fails after the pre-flight, the caller must learn what is left in TeamCity.
     @Suppress("TooGenericExceptionCaught")
@@ -52,21 +65,50 @@ class BuildChainServiceImpl(
             request.parentProjectId,
         )
         val buildChainRequest = request.toBuildChainRequest()
-        val call = Call(request, servers)
+        val call = Call(
+            request.component,
+            request.minorVersion,
+            fixedProjectId(request.componentId, request.minorVersion),
+            request.parentProjectId,
+            servers,
+        )
+        requireAllowed(request, call)
 
         // Before any mutation: proves the credentials and the parent, and refuses a re-run.
-        val parentProject = getParentProject(call)
-        parentProject.findChild(request.component)?.let { existing ->
+        val parentProject = getParentProject(request.parentProjectId, call)
+        getProjectAtFixedId(call)?.let { existing ->
             throw AlreadyExistsException(
-                "Project '${request.component}' already exists under '${request.parentProjectId}' as '${existing.id}'. " +
-                    "Delete it in TeamCity to create the chain again",
+                "A chain for '${request.component}' ${request.minorVersion} already exists as '${existing.id}'",
+                existing.id,
+                ConflictReason.FIXED_ID_TAKEN,
+            )
+        }
+        findOlderChains(call).firstOrNull()?.let { older ->
+            throw AlreadyExistsException(
+                "A chain for '${request.component}' ${request.minorVersion} already exists as '${older.id}', " +
+                    "made before chains had fixed ids",
+                older.id,
+                ConflictReason.OLDER_CHAIN,
+            )
+        }
+        val projectName = projectName(request.component, request.minorVersion)
+        parentProject.findChild(projectName)?.let { existing ->
+            throw AlreadyExistsException(
+                "A project named '$projectName' already exists under '${request.parentProjectId}' as '${existing.id}'",
                 existing.id,
             )
         }
 
         var createdProject: TeamcityProject? = null
         val result = try {
-            buildChainCreator.create(buildChainRequest, parentProject) { createdProject = it }
+            val created = buildChainCreator.create(buildChainRequest, parentProject) {
+                createdProject = it
+                // Before the project gets anything else, so that a failure leaves it saying it is unfinished.
+                teamcityClient.setProjectDescription(it.id, request.toMarker(complete = false).toDescription())
+            }
+            // Last, so that only a finished chain says it is complete.
+            teamcityClient.setProjectDescription(created.projectId, request.toMarker(complete = true).toDescription())
+            created
         } catch (e: BuildChainException) {
             throw UnsupportedComponentException(e.message.orEmpty(), e)
         } catch (e: RegistryNotFoundException) {
@@ -81,30 +123,119 @@ class BuildChainServiceImpl(
         return result.toDTO()
     }
 
-    private fun CreateBuildChainRequest.toBuildChainRequest() =
-        try {
-            BuildChainRequest(parentProjectId, component, minorVersion, createChecklist, createRcForce)
-        } catch (e: IllegalArgumentException) {
-            throw ValidationException(e.message.orEmpty(), e)
-        }
+    /** Reads only: the project at the fixed id says whether the chain exists and was finished. */
+    override fun getBuildChainState(
+        componentId: UUID,
+        minorVersion: String,
+        component: String,
+    ): BuildChainStateDTO {
+        requireValidMinorVersion(minorVersion)
+        val projectId = fixedProjectId(componentId, minorVersion)
+        // The id only: it is built from a UUID and a checked minor version, while `component` is unchecked caller input.
+        log.info("Read the state of build chain {}", projectId)
+        val call = Call(component, minorVersion, projectId, null, servers)
 
-    private fun getParentProject(call: Call): TeamcityProject =
+        val project = getProjectAtFixedId(call)
+            ?: return BuildChainStateDTO(
+                projectId,
+                BuildChainState.ABSENT,
+                olderChains = findOlderChains(call).map { OlderChainDTO(it.id, it.parentProjectId.orEmpty()) },
+            )
+        val marker = BuildChainMarker.parse(project.description)
+        return BuildChainStateDTO(
+            projectId,
+            if (marker?.complete == true) BuildChainState.COMPLETE else BuildChainState.INCOMPLETE,
+            project.parentProjectId,
+            marker?.toDTO(),
+        )
+    }
+
+    // Before CRS is read and before anything is created.
+    private fun requireAllowed(
+        request: CreateBuildChainRequest,
+        call: Call,
+    ) {
+        if (!isAllowedParent(request.parentProjectId, call)) {
+            throw ForbiddenException("Chains may not be created under project '${request.parentProjectId}'")
+        }
+        request.extraStages.mapNotNull { it.template }.firstOrNull { it !in allowedTemplates }?.let {
+            throw ForbiddenException("Template '$it' may not be used by an extra stage")
+        }
+    }
+
+    /**
+     * A listed project, or one below a listed project: TeamCity is asked only when the parent itself is not listed.
+     * A 404 only means this root has no match; it is logged and the other roots are still tried.
+     */
+    @Suppress("SwallowedException")
+    private fun isAllowedParent(
+        parentProjectId: String,
+        call: Call,
+    ): Boolean {
+        val roots = buildChainsProperties.allowedParentProjects
+        if (parentProjectId in roots) {
+            return true
+        }
+        return roots.any { root ->
+            try {
+                val locator = ProjectLocator(id = parentProjectId, affectedProject = ProjectLocator(id = root))
+                teamcityClient.getProjectsWithLocatorAndFields(locator, "project(id,name,href,webUrl)").projects.isNotEmpty()
+            } catch (e: FeignException.NotFound) {
+                // TeamCity answers 404 only when the root itself is missing: a misconfigured root must not hide the others.
+                log.warn("Allowed parent project '{}' does not exist in TeamCity", root)
+                false
+            } catch (e: FeignException) {
+                throw toServiceException(e, call)
+            }
+        }
+    }
+
+    private fun getParentProject(
+        parentProjectId: String,
+        call: Call,
+    ): TeamcityProject =
         try {
-            teamcityClient.getProject(call.request.parentProjectId)
+            teamcityClient.getProject(parentProjectId)
         } catch (e: FeignException.NotFound) {
-            throw NotFoundException("TeamCity project '${call.request.parentProjectId}' not found", e)
+            throw NotFoundException("TeamCity project '$parentProjectId' not found", e)
         } catch (e: FeignException) {
             throw toServiceException(e, call)
         }
 
-    private fun TeamcityProject.findChild(name: String) = projects?.projects?.find { it.name == name }
+    // A 404 only means there is no project at the fixed id; any other failure is rethrown.
+    @Suppress("SwallowedException")
+    private fun getProjectAtFixedId(call: Call): TeamcityProject? =
+        try {
+            teamcityClient.getProject(call.projectId)
+        } catch (e: FeignException.NotFound) {
+            null
+        } catch (e: FeignException) {
+            throw toServiceException(e, call)
+        }
+
+    /** A project, under any parent, that has this component and minor version as its own parameters. */
+    private fun findOlderChains(call: Call): List<TeamcityProject> {
+        val locator = ProjectLocator(
+            parameter = listOf(PropertyLocator(COMPONENT_NAME, call.component, PropertyLocator.MatchType.EQUALS)),
+        )
+        val projects = try {
+            teamcityClient.getProjectsWithLocatorAndFields(locator, OLDER_CHAIN_FIELDS).projects
+        } catch (e: FeignException) {
+            throw toServiceException(e, call)
+        }
+        // The locator takes only one parameter, so the version is checked here. It also matches parameters
+        // inherited from an ancestor, which do not make a project a chain.
+        return projects.filter {
+            it.hasOwnParameter(COMPONENT_NAME, call.component) && it.hasOwnParameter(PROJECT_VERSION, call.minorVersion)
+        }
+    }
 
     private fun partiallyCreated(
         call: Call,
         projectId: String,
         cause: Exception,
     ): PartiallyCreatedException {
-        val component = call.request.component
+        val component = call.component
         val buildTypeIds = runCatching { teamcityClient.getBuildTypes(projectId).buildTypes.map { it.id } }
             .onFailure { log.error("Cannot list the build configurations created for '{}' in {}", component, projectId, it) }
             .getOrNull()
@@ -127,14 +258,14 @@ class BuildChainServiceImpl(
         if (cause !is FeignException || call.serverOf(cause) != TEAMCITY) {
             return null
         }
-        return runCatching { teamcityClient.getProject(call.request.parentProjectId).findChild(call.request.component) }
-            .onFailure { log.error("Cannot tell whether '{}' was created by another request", call.request.component, it) }
+        return runCatching { getProjectAtFixedId(call) }
+            .onFailure { log.error("Cannot tell whether '{}' was created by another request", call.component, it) }
             .getOrNull()
             ?.let { existing ->
                 AlreadyExistsException(
-                    "Project '${call.request.component}' was created under '${call.request.parentProjectId}' as " +
-                        "'${existing.id}' by another request while this one ran",
+                    "Project '${existing.id}' for '${call.component}' was created by another request while this one ran",
                     existing.id,
+                    ConflictReason.FIXED_ID_TAKEN,
                 )
             }
     }
@@ -154,8 +285,8 @@ class BuildChainServiceImpl(
                 UpstreamException("The service's TeamCity account was rejected by TeamCity", exception)
             server == TEAMCITY && exception is FeignException.Forbidden ->
                 ForbiddenException(
-                    "The service's TeamCity account has no permission for this operation under project " +
-                        "'${call.request.parentProjectId}'",
+                    "The service's TeamCity account has no permission for this operation" +
+                        call.parentProjectId?.let { " under project '$it'" }.orEmpty(),
                     exception,
                 )
             else ->
@@ -163,17 +294,18 @@ class BuildChainServiceImpl(
         }
     }
 
-    private fun BuildChainResult.toDTO() =
-        BuildChainDTO(projectId, compileBuildTypeId, rcBuildTypeId, checklistBuildTypeId, releaseBuildTypeId)
-
     /** The servers' base URLs; the more specific one wins when a URL is under both. */
     private class Servers(
         val teamcity: BaseUrl,
         val componentsRegistry: BaseUrl,
     )
 
+    /** What one request needs to name its errors; there is no parent when the call only reads the state. */
     private class Call(
-        val request: CreateBuildChainRequest,
+        val component: String,
+        val minorVersion: String,
+        val projectId: String,
+        val parentProjectId: String?,
         private val servers: Servers,
     ) {
         fun serverOf(exception: FeignException): String {
@@ -192,6 +324,9 @@ class BuildChainServiceImpl(
         private val log = LoggerFactory.getLogger(BuildChainServiceImpl::class.java)
         private const val TEAMCITY = "TeamCity"
         private const val COMPONENTS_REGISTRY = "Components Registry"
+        private const val COMPONENT_NAME = "COMPONENT_NAME"
+        private const val PROJECT_VERSION = "PROJECT_VERSION"
+        private const val OLDER_CHAIN_FIELDS = "project(id,name,href,webUrl,parentProjectId,parameters(property(name,value,inherited)))"
 
         private fun baseUrlOf(
             url: String,
