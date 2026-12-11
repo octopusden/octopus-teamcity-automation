@@ -81,7 +81,7 @@ integration tests and `ft` cases are added in the same group and run on TeamCity
 
 ## 14. Docs
 
-- [ ] 14.1 README and `application-dev.yml`: authentication, new fields, state read, `409` reasons, settings
+- [x] 14.1 README and `application-dev.yml`: authentication, new fields, state read, `409` reasons, settings
 
 ## 15. Outside this repo
 
