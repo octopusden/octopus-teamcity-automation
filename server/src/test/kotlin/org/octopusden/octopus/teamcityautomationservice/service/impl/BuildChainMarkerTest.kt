@@ -46,7 +46,8 @@ class BuildChainMarkerTest {
             "octopus-provisioning:v1 componentId=$ID minorVersion=1.0 provisioningConfiguration=c state=complete",
             "octopus-provisioning:v1 componentId=$ID minorVersion=1.0 parentProjectId=P state=complete",
             "octopus-provisioning:v1 componentId=$ID minorVersion=1.0 parentProjectId=P provisioningConfiguration=c",
-            "octopus-provisioning:v1 componentId=$ID componentId=$ID minorVersion=1.0 parentProjectId=P provisioningConfiguration=c state=complete",
+            "octopus-provisioning:v1 componentId=$ID componentId=$ID minorVersion=1.0 parentProjectId=P " +
+                "provisioningConfiguration=c state=complete",
             "octopus-provisioning:v1 componentId=not-a-uuid minorVersion=1.0 parentProjectId=P provisioningConfiguration=c state=complete",
             "octopus-provisioning:v1 componentId=$ID minorVersion=1.0 parentProjectId=P provisioningConfiguration=c state=done",
         ],

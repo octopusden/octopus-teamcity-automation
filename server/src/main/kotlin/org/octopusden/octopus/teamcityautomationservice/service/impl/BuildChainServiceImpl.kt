@@ -4,10 +4,6 @@ import feign.FeignException
 import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainConfig
 import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainCreator
 import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainException
-import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainRequest
-import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainResult
-import org.octopusden.octopus.automation.teamcity.buildchain.ExtraStage
-import org.octopusden.octopus.automation.teamcity.buildchain.StageCheckout
 import org.octopusden.octopus.infrastructure.teamcity.client.TeamcityClient
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityProject
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.locator.ProjectLocator
@@ -16,7 +12,6 @@ import org.octopusden.octopus.infrastructure.teamcity.client.getBuildTypes
 import org.octopusden.octopus.infrastructure.teamcity.client.getProject
 import org.octopusden.octopus.infrastructure.teamcity.client.setProjectDescription
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainDTO
-import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainMarkerDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainState
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainStateDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.ConflictReason
@@ -28,7 +23,6 @@ import org.octopusden.octopus.teamcityautomationservice.client.common.exception.
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.PartiallyCreatedException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.UnsupportedComponentException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.UpstreamException
-import org.octopusden.octopus.teamcityautomationservice.client.common.exception.ValidationException
 import org.octopusden.octopus.teamcityautomationservice.config.BuildChainsProperties
 import org.octopusden.octopus.teamcityautomationservice.config.ComponentsRegistryProperties
 import org.octopusden.octopus.teamcityautomationservice.config.TeamcityProperties
@@ -155,39 +149,6 @@ class BuildChainServiceImpl(
         )
     }
 
-    // Another character could make two minor versions map to one id.
-    private fun requireValidMinorVersion(minorVersion: String) {
-        if (!MINOR_VERSION.matches(minorVersion)) {
-            throw ValidationException("minorVersion: must contain only letters, digits and '.'")
-        }
-    }
-
-    private fun CreateBuildChainRequest.toBuildChainRequest(): BuildChainRequest {
-        requireValidMinorVersion(minorVersion)
-        return try {
-            BuildChainRequest(
-                parentProjectId,
-                component,
-                minorVersion,
-                createChecklist,
-                createRcForce,
-                projectId = fixedProjectId(componentId, minorVersion),
-                branchSpec = branchSpec,
-                extraStages = extraStages.map {
-                    ExtraStage(
-                        it.name,
-                        it.template,
-                        StageCheckout.valueOf(it.checkout.name),
-                        it.parametersFrom,
-                    )
-                },
-                stageOrder = stageOrder,
-            )
-        } catch (e: IllegalArgumentException) {
-            throw ValidationException(e.message.orEmpty(), e)
-        }
-    }
-
     // Before CRS is read and before anything is created.
     private fun requireAllowed(
         request: CreateBuildChainRequest,
@@ -201,7 +162,11 @@ class BuildChainServiceImpl(
         }
     }
 
-    /** A listed project, or one below a listed project: TeamCity is asked only when the parent itself is not listed. */
+    /**
+     * A listed project, or one below a listed project: TeamCity is asked only when the parent itself is not listed.
+     * A 404 only means this root has no match; it is logged and the other roots are still tried.
+     */
+    @Suppress("SwallowedException")
     private fun isAllowedParent(
         parentProjectId: String,
         call: Call,
@@ -224,16 +189,6 @@ class BuildChainServiceImpl(
         }
     }
 
-    private fun CreateBuildChainRequest.toMarker(complete: Boolean) =
-        BuildChainMarker(componentId, minorVersion, parentProjectId, provisioningConfiguration, complete)
-
-    private fun BuildChainMarker.toDTO() = BuildChainMarkerDTO(componentId, minorVersion, parentProjectId, provisioningConfiguration)
-
-    private fun fixedProjectId(
-        componentId: UUID,
-        minorVersion: String,
-    ) = "C_${componentId.toString().replace("-", "")}_${minorVersion.replace(".", "_")}"
-
     private fun getParentProject(
         parentProjectId: String,
         call: Call,
@@ -246,6 +201,8 @@ class BuildChainServiceImpl(
             throw toServiceException(e, call)
         }
 
+    // A 404 only means there is no project at the fixed id; any other failure is rethrown.
+    @Suppress("SwallowedException")
     private fun getProjectAtFixedId(call: Call): TeamcityProject? =
         try {
             teamcityClient.getProject(call.projectId)
@@ -273,13 +230,6 @@ class BuildChainServiceImpl(
             it.hasOwnParameter(COMPONENT_NAME, call.component) && it.hasOwnParameter(PROJECT_VERSION, call.minorVersion)
         }
     }
-
-    private fun TeamcityProject.hasOwnParameter(
-        name: String,
-        value: String,
-    ) = parameters?.properties.orEmpty().any { it.name == name && it.value == value && it.inherited != true }
-
-    private fun TeamcityProject.findChild(name: String) = projects?.projects?.find { it.name == name }
 
     private fun partiallyCreated(
         call: Call,
@@ -345,16 +295,6 @@ class BuildChainServiceImpl(
         }
     }
 
-    private fun BuildChainResult.toDTO() =
-        BuildChainDTO(
-            projectId,
-            compileBuildTypeId,
-            rcBuildTypeId,
-            checklistBuildTypeId,
-            releaseBuildTypeId,
-            extraStageBuildTypeIds,
-        )
-
     /** The servers' base URLs; the more specific one wins when a URL is under both. */
     private class Servers(
         val teamcity: BaseUrl,
@@ -388,7 +328,6 @@ class BuildChainServiceImpl(
         private const val COMPONENT_NAME = "COMPONENT_NAME"
         private const val PROJECT_VERSION = "PROJECT_VERSION"
         private const val OLDER_CHAIN_FIELDS = "project(id,parentProjectId,parameters(property(name,value,inherited)))"
-        private val MINOR_VERSION = Regex("[A-Za-z0-9.]+")
 
         private fun baseUrlOf(
             url: String,

@@ -22,7 +22,11 @@ data class BuildChainMarker(
         private const val COMPLETE = "complete"
         private const val INCOMPLETE = "incomplete"
 
-        /** The marker in a description, or null when it is not one this service wrote. */
+        /**
+         * The marker in a description, or null when it is not one this service wrote.
+         * An unreadable componentId is the same answer as a missing one.
+         */
+        @Suppress("SwallowedException")
         fun parse(description: String?): BuildChainMarker? {
             val parts = description?.trim()?.split(" ")
             if (parts == null || parts.first() != PREFIX) {

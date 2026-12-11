@@ -2,7 +2,6 @@ package org.octopusden.octopus.automation.teamcity.buildchain
 
 import feign.FeignException
 import org.octopusden.octopus.components.registry.client.ComponentsRegistryServiceClient
-import org.octopusden.octopus.components.registry.core.dto.BuildSystem
 import org.octopusden.octopus.components.registry.core.dto.DetailedComponent
 import org.octopusden.octopus.infrastructure.teamcity.client.ConfigurationType
 import org.octopusden.octopus.infrastructure.teamcity.client.TeamcityClient
@@ -19,7 +18,6 @@ import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityPropert
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityProperty
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcitySnapshotDependency
 import org.octopusden.octopus.infrastructure.teamcity.client.getBuildSteps
-import org.octopusden.octopus.infrastructure.teamcity.client.getBuildType
 import org.octopusden.octopus.infrastructure.teamcity.client.getProject
 import org.slf4j.LoggerFactory
 
@@ -37,6 +35,7 @@ class BuildChainCreator(
     private val config: BuildChainConfig = BuildChainConfig(),
 ) {
     private val log = LoggerFactory.getLogger(BuildChainCreator::class.java)
+    private val preflight = BuildChainPreflight(client, config)
 
     /**
      * [parentProject] is the parent the caller has already read, if any. [onProjectCreated] gets the
@@ -73,25 +72,9 @@ class BuildChainCreator(
         val placement = VcsRootPlacement(client, log, componentName)
         val registryRoots = component.vcsSettings.versionControlSystemRoots
         placement.validate(registryRoots, reservedCheckoutDirectory(request.parentProjectId))
-        val compileTemplate = when (component.buildSystem) {
-            BuildSystem.MAVEN -> config.mavenCompileTemplate
-            BuildSystem.GRADLE -> config.gradleCompileTemplate
-            BuildSystem.PROVIDED -> config.gradleCompileTemplate
-            BuildSystem.IN_CONTAINER -> config.gradleCompileTemplate
-            else -> throw UnsupportedBuildSystemException(component.buildSystem)
-        }
-
+        val compileTemplate = preflight.compileTemplateFor(component.buildSystem)
         val createRc = (component.distribution?.explicit == true && component.distribution?.external == true) || request.createRcForce
-        request.extraStages.firstOrNull { BuildChainRequest.RC in it.parametersFrom }?.let { stage ->
-            if (!createRc) throw ExtraStageParametersFromMissingRcException(stage.name)
-        }
-        request.extraStages.mapNotNull { it.template }.forEach { template ->
-            try {
-                client.getBuildType(template)
-            } catch (e: FeignException.NotFound) {
-                throw ExtraStageTemplateNotFoundException(template)
-            }
-        }
+        preflight.requireExtraStagesCreatable(request, createRc)
 
         val project = client
             .createProject(
@@ -119,86 +102,24 @@ class BuildChainCreator(
             )
         }
 
-        var counter = 0
-        val compileConfig = createBuildConf(
-            compileTemplate,
-            "[${++counter}.0] Compile & UT [AUTO]",
-            project.id,
-        )
+        val compileConfig = createBuildConf(compileTemplate, "[1.0] Compile & UT [AUTO]", project.id)
         placement.attach(compileConfig.id, attachOrder, placedRoots)
         applyBuildWorkingDirectory(compileConfig.id, buildWorkingDirectory)
         val defaultJDKVersion = client.getParameter(ConfigurationType.PROJECT, request.parentProjectId, config.jdkVersionParameter)
         component.buildParameters?.javaVersion?.takeIf { it != defaultJDKVersion }?.let { projectJDKVersion ->
             setBuildTypeParameter(compileConfig.id, config.jdkVersionParameter, projectJDKVersion)
         }
+        val chain = ChainUnderConstruction(project.id, compileConfig, buildWorkingDirectory, placement, attachOrder, placedRoots)
         val extraStages = request.extraStages.associateBy { it.name }
-        val extraStageConfigIds = mutableListOf<String>()
-        var rcConfigId: String? = null
-        var checklistConfigId: String? = null
-        lateinit var releaseConfig: TeamcityBuildType
-        var previousConfig = compileConfig
         for (stageName in request.stageLine.drop(1)) {
             when (stageName) {
                 // RC is skipped for a component without one; its place in the line is then just skipped
-                BuildChainRequest.RC -> if (createRc) {
-                    val rcConfig = createBuildConf(
-                        config.rcTemplate,
-                        "[${++counter}.0] Release Candidate [Manual]",
-                        project.id,
-                    )
-                    rcConfigId = rcConfig.id
-                    addSnapshotDependency(rcConfig, previousConfig, DependencyFailureAction.CANCEL)
-                    setBuildTypeParameter(rcConfig.id, "BUILD_VERSION", "%dep.${compileConfig.id}.BUILD_VERSION%")
-                    applyBuildWorkingDirectory(rcConfig.id, buildWorkingDirectory)
-
-                    if (request.createChecklist) {
-                        val checklistConfig = createBuildConf(
-                            config.checklistTemplate,
-                            "[${++counter}.0] Release Checklist Validation [MANUAL]",
-                            project.id,
-                        )
-                        checklistConfigId = checklistConfig.id
-                        applyBuildWorkingDirectory(checklistConfig.id, buildWorkingDirectory)
-                        addSnapshotDependency(checklistConfig, rcConfig, DependencyFailureAction.CANCEL)
-                        setBuildTypeParameter(
-                            checklistConfig.id,
-                            "BUILD_VERSION",
-                            "%dep.${compileConfig.id}.BUILD_VERSION%",
-                        )
-                    }
-                    previousConfig = rcConfig
-                }
-                BuildChainRequest.RELEASE -> {
-                    releaseConfig = createBuildConf(
-                        config.releaseTemplate,
-                        "[${++counter}.0] Release [Manual]",
-                        project.id,
-                    )
-                    applyBuildWorkingDirectory(releaseConfig.id, buildWorkingDirectory)
-                    addSnapshotDependency(releaseConfig, previousConfig, DependencyFailureAction.CANCEL)
-                    previousConfig = releaseConfig
-                }
-                else -> {
-                    val stage = extraStages.getValue(stageName)
-                    val stageConfig = createBuildConf(stage.template, "[${++counter}.0] ${stage.name}", project.id)
-                    if (stage.checkout == StageCheckout.COMPILE) {
-                        placement.attach(stageConfig.id, attachOrder, placedRoots)
-                    }
-                    applyBuildWorkingDirectory(stageConfig.id, buildWorkingDirectory)
-                    addSnapshotDependency(stageConfig, previousConfig, DependencyFailureAction.CANCEL)
-                    stage.parametersFrom.forEach { (source, names) ->
-                        val sourceId = when (source) {
-                            BuildChainRequest.COMPILE -> compileConfig.id
-                            BuildChainRequest.RC -> checkNotNull(rcConfigId)
-                            else -> releaseConfig.id
-                        }
-                        names.forEach { setBuildTypeParameter(stageConfig.id, it, "%dep.$sourceId.$it%") }
-                    }
-                    previousConfig = stageConfig
-                    extraStageConfigIds.add(stageConfig.id)
-                }
+                BuildChainRequest.RC -> if (createRc) chain.createRcAndChecklist(request.createChecklist)
+                BuildChainRequest.RELEASE -> chain.createRelease()
+                else -> chain.createExtraStage(extraStages.getValue(stageName))
             }
         }
+        val releaseConfig = chain.releaseConfig
         disableBuildStep(releaseConfig.id, "IncrementTeamCityBuildConfigurationParameter")
         setBuildTypeParameter(releaseConfig.id, "BUILD_VERSION", "%dep.${compileConfig.id}.BUILD_VERSION%")
         setBuildTypeParameter(releaseConfig.id, "BASE_CONFIGURATION_ID", compileConfig.id)
@@ -214,11 +135,83 @@ class BuildChainCreator(
         return BuildChainResult(
             projectId = project.id,
             compileBuildTypeId = compileConfig.id,
-            rcBuildTypeId = rcConfigId,
-            checklistBuildTypeId = checklistConfigId,
+            rcBuildTypeId = chain.rcConfigId,
+            checklistBuildTypeId = chain.checklistConfigId,
             releaseBuildTypeId = releaseConfig.id,
-            extraStageBuildTypeIds = extraStageConfigIds,
+            extraStageBuildTypeIds = chain.extraStageConfigIds,
         )
+    }
+
+    /** The configurations created so far, in the order of the stage line. */
+    private inner class ChainUnderConstruction(
+        val projectId: String,
+        val compileConfig: TeamcityBuildType,
+        val buildWorkingDirectory: String?,
+        val placement: VcsRootPlacement,
+        val attachOrder: List<Int>,
+        val placedRoots: Map<Int, VcsRootPlacement.PlacedRoot>,
+    ) {
+        var previousConfig = compileConfig
+        var rcConfigId: String? = null
+        var checklistConfigId: String? = null
+        lateinit var releaseConfig: TeamcityBuildType
+        val extraStageConfigIds = mutableListOf<String>()
+        private var counter = 1
+
+        /** The name of the next configuration, numbered by its place in the chain. */
+        fun nextName(title: String) = "[${++counter}.0] $title"
+
+        fun createRcAndChecklist(createChecklist: Boolean) {
+            val rcConfig = createBuildConf(config.rcTemplate, nextName("Release Candidate [Manual]"), projectId)
+            rcConfigId = rcConfig.id
+            addSnapshotDependency(rcConfig, previousConfig, DependencyFailureAction.CANCEL)
+            setBuildTypeParameter(rcConfig.id, "BUILD_VERSION", "%dep.${compileConfig.id}.BUILD_VERSION%")
+            applyBuildWorkingDirectory(rcConfig.id, buildWorkingDirectory)
+
+            if (createChecklist) {
+                val checklistConfig = createBuildConf(
+                    config.checklistTemplate,
+                    nextName("Release Checklist Validation [MANUAL]"),
+                    projectId,
+                )
+                checklistConfigId = checklistConfig.id
+                applyBuildWorkingDirectory(checklistConfig.id, buildWorkingDirectory)
+                addSnapshotDependency(checklistConfig, rcConfig, DependencyFailureAction.CANCEL)
+                setBuildTypeParameter(
+                    checklistConfig.id,
+                    "BUILD_VERSION",
+                    "%dep.${compileConfig.id}.BUILD_VERSION%",
+                )
+            }
+            previousConfig = rcConfig
+        }
+
+        fun createRelease() {
+            val created = createBuildConf(config.releaseTemplate, nextName("Release [Manual]"), projectId)
+            releaseConfig = created
+            applyBuildWorkingDirectory(created.id, buildWorkingDirectory)
+            addSnapshotDependency(created, previousConfig, DependencyFailureAction.CANCEL)
+            previousConfig = created
+        }
+
+        fun createExtraStage(stage: ExtraStage) {
+            val stageConfig = createBuildConf(stage.template, nextName(stage.name), projectId)
+            if (stage.checkout == StageCheckout.COMPILE) {
+                placement.attach(stageConfig.id, attachOrder, placedRoots)
+            }
+            applyBuildWorkingDirectory(stageConfig.id, buildWorkingDirectory)
+            addSnapshotDependency(stageConfig, previousConfig, DependencyFailureAction.CANCEL)
+            stage.parametersFrom.forEach { (source, names) ->
+                val sourceId = when (source) {
+                    BuildChainRequest.COMPILE -> compileConfig.id
+                    BuildChainRequest.RC -> checkNotNull(rcConfigId)
+                    else -> releaseConfig.id
+                }
+                names.forEach { setBuildTypeParameter(stageConfig.id, it, "%dep.$sourceId.$it%") }
+            }
+            previousConfig = stageConfig
+            extraStageConfigIds.add(stageConfig.id)
+        }
     }
 
     /** Read as `JDK_VERSION` is read today; absent on a parent project means no reserved value to collide with. */
