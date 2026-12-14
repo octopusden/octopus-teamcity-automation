@@ -324,7 +324,13 @@ class BuildChainFuncTest {
         server.resetParentProject()
         val sibling = "SiblingOfEeComponent"
         runCatching { server.client.deleteProject(sibling) }
-        server.client.createProject(TeamcityCreateProject(sibling, "ee-component", TeamcityLinkProject(PARENT_PROJECT)))
+        server.client.createProject(
+            TeamcityCreateProject(
+                name = "ee-component",
+                id = sibling,
+                parentProject = TeamcityLinkProject(PARENT_PROJECT),
+            ),
+        )
         try {
             val e = Assertions.assertThrows(AlreadyExistsException::class.java) {
                 server.service.createBuildChain(request("ee-component"))
@@ -344,7 +350,13 @@ class BuildChainFuncTest {
         server.resetParentProject()
         val sibling = "SiblingOfEeComponent"
         runCatching { server.client.deleteProject(sibling) }
-        server.client.createProject(TeamcityCreateProject(sibling, "ee-component", TeamcityLinkProject(PARENT_PROJECT)))
+        server.client.createProject(
+            TeamcityCreateProject(
+                name = "ee-component",
+                id = sibling,
+                parentProject = TeamcityLinkProject(PARENT_PROJECT),
+            ),
+        )
         try {
             val state = server.service.getBuildChainState(componentIdOf("ee-component"), "1.0", "ee-component", PARENT_PROJECT)
 
@@ -372,7 +384,13 @@ class BuildChainFuncTest {
         server.resetParentProject()
         val olderChain = "OlderChainOfEeComponent"
         runCatching { server.client.deleteProject(olderChain) }
-        server.client.createProject(TeamcityCreateProject(olderChain, olderChain, TeamcityLinkProject("RDDepartment")))
+        server.client.createProject(
+            TeamcityCreateProject(
+                name = olderChain,
+                id = olderChain,
+                parentProject = TeamcityLinkProject("RDDepartment"),
+            ),
+        )
         try {
             server.client.setParameter(ConfigurationType.PROJECT, olderChain, "COMPONENT_NAME", "ee-component")
             server.client.setParameter(ConfigurationType.PROJECT, olderChain, "PROJECT_VERSION", "1.0")
@@ -419,7 +437,13 @@ class BuildChainFuncTest {
         server.resetParentProject()
         val olderChain = "OlderChainOfEeComponent"
         runCatching { server.client.deleteProject(olderChain) }
-        server.client.createProject(TeamcityCreateProject(olderChain, olderChain, TeamcityLinkProject("RDDepartment")))
+        server.client.createProject(
+            TeamcityCreateProject(
+                name = olderChain,
+                id = olderChain,
+                parentProject = TeamcityLinkProject("RDDepartment"),
+            ),
+        )
         try {
             server.client.setParameter(ConfigurationType.PROJECT, olderChain, "COMPONENT_NAME", "ee-component")
             server.client.setParameter(ConfigurationType.PROJECT, olderChain, "PROJECT_VERSION", "1.0")
@@ -446,7 +470,13 @@ class BuildChainFuncTest {
     fun readsIncompleteForAProjectWithoutAMarker(server: TeamcityServer) {
         server.resetParentProject()
         val projectId = projectIdOf("ee-component")
-        server.client.createProject(TeamcityCreateProject(projectId, projectId, TeamcityLinkProject(PARENT_PROJECT)))
+        server.client.createProject(
+            TeamcityCreateProject(
+                name = projectId,
+                id = projectId,
+                parentProject = TeamcityLinkProject(PARENT_PROJECT),
+            ),
+        )
 
         val state = server.service.getBuildChainState(componentIdOf("ee-component"), "1.0", "ee-component")
 
