@@ -51,6 +51,7 @@ class ClassicTeamcityAutomationServiceClient(
         private fun getMapper(): ObjectMapper =
             with(jacksonObjectMapper()) {
                 configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+                configure(DeserializationFeature.READ_UNKNOWN_ENUM_VALUES_USING_DEFAULT_VALUE, true)
             }
 
         private fun createClient(

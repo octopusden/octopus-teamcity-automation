@@ -129,6 +129,16 @@ class ClassicTeamcityAutomationServiceClientTest {
     }
 
     @Test
+    fun readsAnUnknownStateAsUnknown() {
+        status = 200
+        responseBody = """{"projectId":"C_1_0","state":"SOMETHING_NEW","parentProjectId":"Parent","marker":null,"olderChains":[]}"""
+
+        val state = client.getBuildChainState(COMPONENT_ID, "1.0", "component")
+
+        assertEquals(BuildChainStateDTO("C_1_0", BuildChainState.UNKNOWN, "Parent"), state)
+    }
+
+    @Test
     fun readsTheOlderChainsOfAnAbsentChain() {
         status = 200
         responseBody = """{"projectId":"C_1_0","state":"ABSENT","parentProjectId":null,"marker":null,""" +
@@ -187,6 +197,17 @@ class ClassicTeamcityAutomationServiceClientTest {
 
         assertEquals("P_C", e.projectId)
         assertEquals(ConflictReason.OLDER_CHAIN, e.reason)
+    }
+
+    @Test
+    fun readsAnUnknownConflictReasonAsUnknown() {
+        status = 409
+        responseBody = """{"errorCode":"ALREADY_EXISTS","errorMessage":"exists","projectId":"P_C","reason":"SOMETHING_NEW"}"""
+
+        val e = assertThrows(AlreadyExistsException::class.java) { client.createBuildChain(REQUEST) }
+
+        assertEquals("P_C", e.projectId)
+        assertEquals(ConflictReason.UNKNOWN, e.reason)
     }
 
     @Test

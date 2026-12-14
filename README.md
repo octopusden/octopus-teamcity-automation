@@ -166,6 +166,8 @@ project exists. `olderChains` is filled only for `ABSENT`: projects made before 
 whose own parameters name the same `component` and `minorVersion`, each with its `projectId` and
 `parentProjectId`.
 
+A client reads a `state` or a `reason` it does not know, sent by a newer server, as `UNKNOWN`.
+
 The optional query parameter `parentProjectId` (letters, digits and `_`, otherwise `400`) adds to
 `olderChains`, for `ABSENT`, a project under that parent named just `<component>` that would block a create:
 its own `PROJECT_VERSION` is missing, is not a valid minor version, or equals `minorVersion`.

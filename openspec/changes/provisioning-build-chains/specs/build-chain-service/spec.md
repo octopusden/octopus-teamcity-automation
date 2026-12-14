@@ -168,6 +168,11 @@ older chains found, with their parents.
 - **WHEN** a complete project at the fixed id was moved to another parent
 - **THEN** `state` is `COMPLETE` and `parentProjectId` is the project's actual parent
 
+#### Scenario: Value the client does not know
+
+- **WHEN** a newer server sends a `state` or a conflict `reason` the client does not know
+- **THEN** the client reads it as `UNKNOWN` and still decodes the answer or raises `AlreadyExistsException`
+
 ### Requirement: The request can shape the chain
 
 A create request SHALL accept optional `extraStages`, `stageOrder` and `branchSpec` and pass them to
