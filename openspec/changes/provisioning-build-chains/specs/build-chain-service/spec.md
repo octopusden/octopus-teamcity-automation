@@ -13,13 +13,6 @@ The request SHALL NOT be able to choose any of them.
   `provisioningConfiguration` only, for an allowed parent
 - **THEN** the chain is created on the configured TeamCity server and the response is `201`
 
-#### Scenario: Request still carrying the old fields
-
-- **WHEN** a request contains `teamcity` or `componentsRegistryUrl`
-- **THEN** the service answers `400` with code `VALIDATION`, naming the field and saying the service
-  uses its own configured server and account
-- **AND** nothing is created, and neither the response nor the log includes the field's value
-
 ## ADDED Requirements
 
 ### Requirement: Callers are authenticated and authorised

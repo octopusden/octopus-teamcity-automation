@@ -1,13 +1,7 @@
 package org.octopusden.octopus.teamcityautomationservice.controller
 
-import ch.qos.logback.classic.Level
-import ch.qos.logback.classic.Logger
-import ch.qos.logback.classic.spi.ILoggingEvent
-import ch.qos.logback.core.read.ListAppender
 import org.hamcrest.Matchers.containsString
 import org.hamcrest.Matchers.not
-import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -38,7 +32,6 @@ import org.octopusden.octopus.teamcityautomationservice.client.common.exception.
 import org.octopusden.octopus.teamcityautomationservice.config.PermissionEvaluator
 import org.octopusden.octopus.teamcityautomationservice.config.WebSecurityConfig
 import org.octopusden.octopus.teamcityautomationservice.service.BuildChainService
-import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest
 import org.springframework.boot.test.mock.mockito.MockBean
@@ -82,46 +75,13 @@ class BuildChainControllerTest {
         )
     }
 
-    @ParameterizedTest
-    @MethodSource("removedFieldBodies")
-    fun rejectsTheRemovedFieldsWithoutEchoingTheirValues(
-        field: String,
-        body: String,
-        message: String,
-    ) {
-        val appender = ListAppender<ILoggingEvent>().apply { start() }
-        val logger = LoggerFactory.getLogger(ExceptionInfoHandler::class.java) as Logger
-        logger.addAppender(appender)
-
-        try {
-            post(body).andExpect {
-                status { isBadRequest() }
-                jsonPath("$.errorCode") { value("VALIDATION") }
-                jsonPath("$.errorMessage") { value(containsString(message)) }
-                content { string(not(containsString(PASSWORD))) }
-                content { string(not(containsString("registry:4567"))) }
-                content { string(not(containsString("teamcity:8111"))) }
-            }
-        } finally {
-            logger.detachAppender(appender)
-        }
-
-        verifyNoInteractions(buildChainService)
-        val warnings = appender.list.filter { it.level == Level.WARN }.map { it.formattedMessage }
-        assertTrue(warnings.any { it.contains("'$field'") }, warnings.toString())
-        warnings.forEach { warning ->
-            assertFalse(warning.contains(PASSWORD))
-            assertFalse(warning.contains("registry:4567"))
-            assertFalse(warning.contains("teamcity:8111"))
-        }
-    }
-
     @Test
-    fun otherUnknownFieldsStillPass() {
+    fun ignoresUnknownFieldsIncludingTheFormerConnectionFields() {
         whenever(buildChainService.createBuildChain(any())) doReturn
             BuildChainDTO("P_C", "P_C_10", null, null, "P_C_40")
 
-        post(VALID_BODY.replace("\"minorVersion\"", "\"other\": 1, \"minorVersion\"")).andExpect { status { isCreated() } }
+        post(withField("\"teamcity\": { \"password\": \"$PASSWORD\" }, \"componentsRegistryUrl\": \"http://registry:4567\", \"other\": 1"))
+            .andExpect { status { isCreated() } }
     }
 
     @Test
@@ -363,30 +323,8 @@ class BuildChainControllerTest {
               "minorVersion": "1.0"
             }
             """.trimIndent()
-        private const val TEAMCITY_MESSAGE =
-            "teamcity: no longer accepted; the service uses its own configured TeamCity server and account"
-        private const val REGISTRY_MESSAGE =
-            "componentsRegistryUrl: no longer accepted; the service uses its own configured Components Registry"
 
         private fun withField(entry: String) = VALID_BODY.replace("{", "{ $entry,")
-
-        @JvmStatic
-        fun removedFieldBodies(): List<Arguments> =
-            listOf(
-                Arguments.of(
-                    "teamcity",
-                    withField("\"teamcity\": { \"url\": \"http://teamcity:8111\", \"user\": \"user\", \"password\": \"$PASSWORD\" }"),
-                    TEAMCITY_MESSAGE,
-                ),
-                Arguments.of("teamcity", withField("\"teamcity\": null"), TEAMCITY_MESSAGE),
-                Arguments.of("teamcity", withField("\"teamcity\": {}"), TEAMCITY_MESSAGE),
-                Arguments.of(
-                    "componentsRegistryUrl",
-                    withField("\"componentsRegistryUrl\": \"http://registry:4567\""),
-                    REGISTRY_MESSAGE,
-                ),
-                Arguments.of("componentsRegistryUrl", withField("\"componentsRegistryUrl\": null"), REGISTRY_MESSAGE),
-            )
 
         @JvmStatic
         fun invalidIdentityBodies(): List<Arguments> {
