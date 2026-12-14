@@ -116,6 +116,9 @@ this service follows it too):
   read per listed root (`affectedProject` locator), made only when the parent is not listed itself.
 - No or invalid token: `401`. No permission, or a parent or template not allowed: `403`, checked before
   CRS or TeamCity is called. Both as the service's `ErrorResponse`. Health stays open.
+- `UserInfoFailureTranslatingConverter` wraps the userinfo converter so a failing userinfo call is a `401`,
+  not a `500`. The same fix could later move to cloud-commons, together with a hook that lets services extend
+  the shared filter chain instead of copying it.
 - The service needs Keycloak at startup (OIDC discovery) and calls its userinfo endpoint per request.
 - `auth-server.disabled=true` loads a permissive filter chain with method security still on, as CRS
   does; `ft` and local dev use it with `ROLE_ANONYMOUS` mapped to `CREATE_BUILD_CHAINS`. So `401` and

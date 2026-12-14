@@ -80,7 +80,7 @@ class WebSecurityConfig(
                     jwt.jwtAuthenticationConverter(
                         JwtAuthenticationConverter().apply {
                             setJwtGrantedAuthoritiesConverter(
-                                UserInfoGrantedAuthoritiesConverter(authServerClient),
+                                UserInfoFailureTranslatingConverter(UserInfoGrantedAuthoritiesConverter(authServerClient)),
                             )
                         },
                     )

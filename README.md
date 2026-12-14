@@ -177,6 +177,7 @@ as components-registry-service. Roles are read from the Keycloak userinfo endpoi
 permissions by `octopus-security.roles`; by default `ROLE_TEAMCITY_AUTOMATION_PROVISIONER` grants
 `CREATE_BUILD_CHAINS`. `auth-server.url` and `auth-server.realm` come from the shared config. A missing or
 invalid token is answered with 401 `UNAUTHORIZED`, a token without the permission with 403 `FORBIDDEN`.
+A failing userinfo call (rejected token, outage, timeout) is answered with 401 too, not 500.
 The health endpoints stay anonymous.
 
 `auth-server.disabled: true` lets requests in without a token, as the anonymous user; the permission is

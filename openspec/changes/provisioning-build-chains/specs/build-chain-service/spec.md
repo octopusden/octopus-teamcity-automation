@@ -37,6 +37,11 @@ be read from Keycloak's userinfo endpoint, as components-registry-service does.
 - **WHEN** a request has no bearer token, or an invalid one
 - **THEN** the service answers `401` with code `UNAUTHORIZED`
 
+#### Scenario: Userinfo unavailable
+
+- **WHEN** Keycloak's userinfo endpoint rejects the token, fails or times out
+- **THEN** the service answers `401` with code `UNAUTHORIZED`, not `500`
+
 #### Scenario: No permission
 
 - **WHEN** the token's roles do not map to `CREATE_BUILD_CHAINS`
