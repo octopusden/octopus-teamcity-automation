@@ -33,21 +33,24 @@ create call, so two concurrent creates cannot both succeed.
 `componentId` is trusted: only accounts with the permission can create, and a wrong one only puts the
 chain at an id nothing else uses.
 
-### 2. Marker in the project description
+### 2. Marker in project parameters
 
 ```
-octopus-provisioning:v1 componentId=<uuid> minorVersion=<line> parentProjectId=<id> provisioningConfiguration=<value> state=incomplete
+octopus.provisioning.componentId, octopus.provisioning.minorVersion, octopus.provisioning.parentProjectId,
+octopus.provisioning.configuration, octopus.provisioning.state (incomplete | complete)
 ```
 
-- Written from `BuildChainCreator`'s existing `onProjectCreated` callback, before anything else is
+- Set on the project from `BuildChainCreator`'s existing `onProjectCreated` callback, before anything else is
   created. TeamCity cannot take it in the create call; the fixed id covers the gap, because a project
   at that id is ours by construction.
-- Rewritten with `state=complete` as the last action of the create.
-- No marker, an unreadable one, or `state=incomplete` all mean incomplete.
-- Set through a new teamcity-client call (`PUT /app/rest/projects/id:<id>/description`).
+- Only `octopus.provisioning.state` is set to `complete`, as the last action of the create.
+- Only the project's own values count, not inherited ones. A missing identity parameter, or a state other than
+  `complete`, means incomplete.
+- Set through the existing teamcity-client parameter call. Project admins can still edit the parameters: this
+  is less exposed than the description, which is free text, but not tamper-proof.
 - `provisioningConfiguration` is an opaque string from the caller, for example `solution@3`. The service
   only stores it and returns it; the provisioning service compares it with its catalogue. It may not be
-  blank or contain whitespace, so the marker stays one parseable line.
+  blank or contain whitespace.
 
 ### 3. Create only when nothing is there; the caller judges what it finds
 

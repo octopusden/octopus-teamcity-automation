@@ -100,11 +100,18 @@ class BuildChainFuncTest {
         val tc = server.client
         Assertions.assertEquals(PARENT_PROJECT, tc.getProject(projectId).parentProjectId)
         Assertions.assertEquals("ee-component 1.0", tc.getProject(projectId).name)
-        Assertions.assertEquals(
-            "octopus-provisioning:v1 componentId=${componentIdOf("ee-component")} minorVersion=1.0 " +
-                "parentProjectId=$PARENT_PROJECT provisioningConfiguration=test@1 state=complete",
-            tc.getProject(projectId).description,
-        )
+        // The project's own parameters, not the description, say whom the chain is for and that it is finished.
+        val own = tc
+            .getProject(projectId)
+            .parameters!!
+            .properties
+            .filter { it.inherited != true }
+            .associate { it.name to it.value }
+        Assertions.assertEquals(componentIdOf("ee-component").toString(), own["octopus.provisioning.componentId"])
+        Assertions.assertEquals("1.0", own["octopus.provisioning.minorVersion"])
+        Assertions.assertEquals(PARENT_PROJECT, own["octopus.provisioning.parentProjectId"])
+        Assertions.assertEquals("test@1", own["octopus.provisioning.configuration"])
+        Assertions.assertEquals("complete", own["octopus.provisioning.state"])
         Assertions.assertEquals(4, tc.getBuildTypes(projectId).buildTypes.size)
         Assertions.assertEquals(MAVEN_COMPILE_TEMPLATE, server.templateOf(chain.compileBuildTypeId))
         Assertions.assertEquals(RC_TEMPLATE, server.templateOf(chain.rcBuildTypeId))

@@ -1,10 +1,17 @@
 package org.octopusden.octopus.teamcityautomationservice.service.impl
 
+import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityProject
+import org.octopusden.octopus.teamcityautomationservice.service.impl.BuildChainParameters.COMPONENT_ID
+import org.octopusden.octopus.teamcityautomationservice.service.impl.BuildChainParameters.CONFIGURATION
+import org.octopusden.octopus.teamcityautomationservice.service.impl.BuildChainParameters.MINOR_VERSION
+import org.octopusden.octopus.teamcityautomationservice.service.impl.BuildChainParameters.PARENT_PROJECT_ID
+import org.octopusden.octopus.teamcityautomationservice.service.impl.BuildChainParameters.STATE
+import org.octopusden.octopus.teamcityautomationservice.service.impl.BuildChainParameters.STATE_COMPLETE
 import java.util.UUID
 
 /**
- * What the project description says about the chain: who it was created for, and whether creation
- * finished. The description is written on the project first and rewritten as complete last.
+ * What the project's own parameters say about the chain: who it was created for, and whether creation
+ * finished. They are set on the project first, with the state incomplete, and the state is set to complete last.
  */
 data class BuildChainMarker(
     val componentId: UUID,
@@ -13,41 +20,20 @@ data class BuildChainMarker(
     val provisioningConfiguration: String,
     val complete: Boolean,
 ) {
-    fun toDescription() =
-        "$PREFIX componentId=$componentId minorVersion=$minorVersion parentProjectId=$parentProjectId " +
-            "provisioningConfiguration=$provisioningConfiguration state=${if (complete) COMPLETE else INCOMPLETE}"
-
     companion object {
-        private const val PREFIX = "octopus-provisioning:v1"
-        private const val COMPLETE = "complete"
-        private const val INCOMPLETE = "incomplete"
-
         /**
-         * The marker in a description, or null when it is not one this service wrote.
+         * The marker in a project's own parameters, or null when one of the four identity values is missing.
          * An unreadable componentId is the same answer as a missing one.
          */
         @Suppress("SwallowedException")
-        fun parse(description: String?): BuildChainMarker? {
-            val parts = description?.trim()?.split(" ")
-            if (parts == null || parts.first() != PREFIX) {
-                return null
-            }
-            val values = parts.drop(1).map { it.substringBefore("=") to it.substringAfter("=", "") }
-            if (values.map { it.first }.toSet().size != values.size) {
-                return null
-            }
-            val byKey = values.toMap()
+        fun of(project: TeamcityProject): BuildChainMarker? {
             return try {
                 BuildChainMarker(
-                    UUID.fromString(byKey["componentId"] ?: return null),
-                    byKey["minorVersion"] ?: return null,
-                    byKey["parentProjectId"] ?: return null,
-                    byKey["provisioningConfiguration"] ?: return null,
-                    when (byKey["state"]) {
-                        COMPLETE -> true
-                        INCOMPLETE -> false
-                        else -> return null
-                    },
+                    UUID.fromString(project.ownParameter(COMPONENT_ID) ?: return null),
+                    project.ownParameter(MINOR_VERSION) ?: return null,
+                    project.ownParameter(PARENT_PROJECT_ID) ?: return null,
+                    project.ownParameter(CONFIGURATION) ?: return null,
+                    project.ownParameter(STATE) == STATE_COMPLETE,
                 )
             } catch (e: IllegalArgumentException) {
                 null

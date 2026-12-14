@@ -4,13 +4,13 @@ import feign.FeignException
 import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainConfig
 import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainCreator
 import org.octopusden.octopus.automation.teamcity.buildchain.BuildChainException
+import org.octopusden.octopus.infrastructure.teamcity.client.ConfigurationType
 import org.octopusden.octopus.infrastructure.teamcity.client.TeamcityClient
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityProject
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.locator.ProjectLocator
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.locator.PropertyLocator
 import org.octopusden.octopus.infrastructure.teamcity.client.getBuildTypes
 import org.octopusden.octopus.infrastructure.teamcity.client.getProject
-import org.octopusden.octopus.infrastructure.teamcity.client.setProjectDescription
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainState
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainStateDTO
@@ -27,6 +27,8 @@ import org.octopusden.octopus.teamcityautomationservice.config.BuildChainsProper
 import org.octopusden.octopus.teamcityautomationservice.config.ComponentsRegistryProperties
 import org.octopusden.octopus.teamcityautomationservice.config.TeamcityProperties
 import org.octopusden.octopus.teamcityautomationservice.service.BuildChainService
+import org.octopusden.octopus.teamcityautomationservice.service.impl.BuildChainParameters.STATE
+import org.octopusden.octopus.teamcityautomationservice.service.impl.BuildChainParameters.STATE_COMPLETE
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.util.UUID
@@ -104,10 +106,10 @@ class BuildChainServiceImpl(
             val created = buildChainCreator.create(buildChainRequest, parentProject) {
                 createdProject = it
                 // Before the project gets anything else, so that a failure leaves it saying it is unfinished.
-                teamcityClient.setProjectDescription(it.id, request.toMarker(complete = false).toDescription())
+                teamcityClient.writeMarker(it.id, request.toMarker(complete = false))
             }
             // Last, so that only a finished chain says it is complete.
-            teamcityClient.setProjectDescription(created.projectId, request.toMarker(complete = true).toDescription())
+            teamcityClient.setParameter(ConfigurationType.PROJECT, created.projectId, STATE, STATE_COMPLETE)
             created
         } catch (e: BuildChainException) {
             throw UnsupportedComponentException(e.message.orEmpty(), e)
@@ -141,7 +143,7 @@ class BuildChainServiceImpl(
                 BuildChainState.ABSENT,
                 olderChains = findOlderChains(call).map { OlderChainDTO(it.id, it.parentProjectId.orEmpty()) },
             )
-        val marker = BuildChainMarker.parse(project.description)
+        val marker = BuildChainMarker.of(project)
         return BuildChainStateDTO(
             projectId,
             if (marker?.complete == true) BuildChainState.COMPLETE else BuildChainState.INCOMPLETE,
@@ -202,11 +204,14 @@ class BuildChainServiceImpl(
             throw toServiceException(e, call)
         }
 
-    // A 404 only means there is no project at the fixed id; any other failure is rethrown.
+    /**
+     * The project at the fixed id with its parameters, or null when there is none. A locator by id that finds
+     * nothing may be answered with a 404 or with an empty list: both mean no project. Any other failure is rethrown.
+     */
     @Suppress("SwallowedException")
     private fun getProjectAtFixedId(call: Call): TeamcityProject? =
         try {
-            teamcityClient.getProject(call.projectId)
+            teamcityClient.getProjectsWithLocatorAndFields(ProjectLocator(id = call.projectId), PROJECT_FIELDS).projects.firstOrNull()
         } catch (e: FeignException.NotFound) {
             null
         } catch (e: FeignException) {
@@ -219,7 +224,7 @@ class BuildChainServiceImpl(
             parameter = listOf(PropertyLocator(COMPONENT_NAME, call.component, PropertyLocator.MatchType.EQUALS)),
         )
         val projects = try {
-            teamcityClient.getProjectsWithLocatorAndFields(locator, OLDER_CHAIN_FIELDS).projects
+            teamcityClient.getProjectsWithLocatorAndFields(locator, PROJECT_FIELDS).projects
         } catch (e: FeignException) {
             throw toServiceException(e, call)
         }
@@ -326,7 +331,7 @@ class BuildChainServiceImpl(
         private const val COMPONENTS_REGISTRY = "Components Registry"
         private const val COMPONENT_NAME = "COMPONENT_NAME"
         private const val PROJECT_VERSION = "PROJECT_VERSION"
-        private const val OLDER_CHAIN_FIELDS = "project(id,name,href,webUrl,parentProjectId,parameters(property(name,value,inherited)))"
+        private const val PROJECT_FIELDS = "project(id,name,href,webUrl,parentProjectId,parameters(property(name,value,inherited)))"
 
         private fun baseUrlOf(
             url: String,

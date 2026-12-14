@@ -99,7 +99,7 @@ and an account of what exists after a failure.
 |---|---|
 | `parentProjectId`, `component`, `minorVersion` | Required. `minorVersion` may contain only letters, digits and `.` |
 | `componentId` | Required UUID of the component. With `minorVersion` it fixes the chain's project id (see below) |
-| `provisioningConfiguration` | Required opaque string such as `solution@3`, without whitespace. The service stores it in the project description and returns it from the state read; it never interprets it |
+| `provisioningConfiguration` | Required opaque string such as `solution@3`, without whitespace. The service stores it in a project parameter and returns it from the state read; it never interprets it |
 | `createChecklist`, `createRcForce` | As in the `create-build-chain` command |
 | `branchSpec` | Branch spec of every VCS root; `build-chains.default-branch-spec` when absent |
 | `extraStages` | Build configurations created after Compile, or before it when `stageOrder` says so. `name` is required; `template` is a TeamCity template (the stage is empty without one); `checkout` is `COMPILE` (the stage gets Compile's VCS roots) or `NONE` (the default); `parametersFrom` maps `COMPILE` or `RC` to parameter names (letters, digits, `.`, `_` and `-`) that are set on the stage to that stage's value |
@@ -133,10 +133,13 @@ id from the project id and the configuration's numbered name, so treat them as o
 }
 ```
 
-The project description holds a marker line, `octopus-provisioning:v1 componentId=... minorVersion=...
-parentProjectId=... provisioningConfiguration=... state=incomplete|complete`. It is written first as
-`incomplete` and rewritten as `complete` when creation has finished, so a chain created by the service
-can be recognised by it, and a half-made one can be told from a finished one.
+The chain's project carries five parameters: `octopus.provisioning.componentId`,
+`octopus.provisioning.minorVersion`, `octopus.provisioning.parentProjectId`,
+`octopus.provisioning.configuration` and `octopus.provisioning.state` (`incomplete` or `complete`). They are
+all written first with the state `incomplete`, and the state is set to `complete` when creation has
+finished, so a chain created by the service can be recognised by them, and a half-made one can be told from
+a finished one. Only the project's own values count, not ones inherited from a parent. Project admins can
+still edit the parameters, so this is less exposed than the description was, but not tamper-proof.
 
 `GET /rest/api/1/build-chains/{componentId}/{minorVersion}?component=<name>` reports what TeamCity
 holds for a chain without changing anything:
@@ -158,7 +161,7 @@ holds for a chain without changing anything:
 
 `state` is `ABSENT` (nothing at the fixed id), `INCOMPLETE` (a project exists whose marker says it was not
 finished) or `COMPLETE`. `parentProjectId` is the project's actual parent and `marker` is what its
-description says, `null` when the description is not one the service wrote; both are set only when a
+own parameters say, `null` when one of the four identity parameters is missing; both are set only when a
 project exists. `olderChains` is filled only for `ABSENT`: projects made before chains had fixed ids
 whose own parameters name the same `component` and `minorVersion`, each with its `projectId` and
 `parentProjectId`.

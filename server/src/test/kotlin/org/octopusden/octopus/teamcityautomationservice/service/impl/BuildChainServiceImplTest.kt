@@ -7,12 +7,13 @@ import feign.RetryableException
 import feign.Util
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.NullAndEmptySource
+import org.junit.jupiter.params.provider.NullSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argThat
@@ -35,6 +36,7 @@ import org.octopusden.octopus.automation.teamcity.buildchain.ExtraStage
 import org.octopusden.octopus.automation.teamcity.buildchain.UnsupportedBuildSystemException
 import org.octopusden.octopus.automation.teamcity.buildchain.UnsupportedVcsTypeException
 import org.octopusden.octopus.components.registry.core.dto.BuildSystem
+import org.octopusden.octopus.infrastructure.teamcity.client.ConfigurationType
 import org.octopusden.octopus.infrastructure.teamcity.client.TeamcityClient
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityBuildType
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityBuildTypes
@@ -43,7 +45,6 @@ import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityProject
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityProperty
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.locator.ProjectLocator
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.locator.PropertyLocator
-import org.octopusden.octopus.infrastructure.teamcity.client.setProjectDescription
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainMarkerDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainState
@@ -68,6 +69,7 @@ import org.octopusden.octopus.automation.teamcity.buildchain.StageCheckout as Co
 import org.octopusden.octopus.components.registry.core.exceptions.NotFoundException as RegistryNotFoundException
 import org.octopusden.octopus.infrastructure.teamcity.client.dto.TeamcityProperties as ProjectParameters
 
+@Suppress("LargeClass") // one test class per service, and every behaviour of the service is covered here
 class BuildChainServiceImplTest {
     private val teamcityClient = mock<TeamcityClient>()
     private val creator = mock<BuildChainCreator>()
@@ -111,7 +113,7 @@ class BuildChainServiceImplTest {
             eq(parent()),
             any(),
         )
-        verify(teamcityClient, times(2)).getProject(any<ProjectLocator>())
+        verify(teamcityClient).getProject(any<ProjectLocator>())
     }
 
     @Test
@@ -195,7 +197,7 @@ class BuildChainServiceImplTest {
 
     @Test
     fun refusesAParentThatIsNotAllowedBeforeReadingAnything() {
-        givenSearchFinds()
+        whenever(teamcityClient.getProjectsWithLocatorAndFields(any(), any())) doReturn TeamcityProjects(projects = emptyList())
 
         val e = assertThrows<ForbiddenException> { service.createBuildChain(REQUEST.copy(parentProjectId = "Other")) }
 
@@ -234,7 +236,7 @@ class BuildChainServiceImplTest {
 
     @Test
     fun refusesAParentBelowNoListedProject() {
-        givenSearchFinds()
+        whenever(teamcityClient.getProjectsWithLocatorAndFields(any(), any())) doReturn TeamcityProjects(projects = emptyList())
 
         val e = assertThrows<ForbiddenException> {
             serviceAllowing(parents = listOf("Root")).createBuildChain(REQUEST)
@@ -349,8 +351,8 @@ class BuildChainServiceImplTest {
     @Test
     fun refusesProjectAtTheFixedIdBeforeCreatingAnything() {
         givenParent()
-        whenever(teamcityClient.getProject(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID))) doReturn
-            TeamcityProject(FIXED_PROJECT_ID, COMPONENT, href = "", webUrl = "")
+        whenever(teamcityClient.getProjectsWithLocatorAndFields(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID), any())) doReturn
+            TeamcityProjects(projects = listOf(TeamcityProject(FIXED_PROJECT_ID, COMPONENT, href = "", webUrl = "")))
 
         val e = assertThrows<AlreadyExistsException> { service.createBuildChain(REQUEST) }
 
@@ -407,19 +409,21 @@ class BuildChainServiceImplTest {
 
         val locator = argumentCaptor<ProjectLocator>()
         val fields = argumentCaptor<String>()
-        verify(teamcityClient).getProjectsWithLocatorAndFields(locator.capture(), fields.capture())
+        // Once by the fixed id, once for the older chains.
+        verify(teamcityClient, times(2)).getProjectsWithLocatorAndFields(locator.capture(), fields.capture())
+        val search = locator.allValues.single { it.id == null }
+        assertEquals(listOf("COMPONENT_NAME" to COMPONENT), search.parameter!!.map { it.name to it.value })
+        assertTrue(search.parameter!!.all { it.matchType == PropertyLocator.MatchType.EQUALS })
         assertEquals(
-            listOf("COMPONENT_NAME" to COMPONENT),
-            locator.firstValue.parameter!!.map { it.name to it.value },
+            listOf("project(id,name,href,webUrl,parentProjectId,parameters(property(name,value,inherited)))"),
+            fields.allValues.distinct(),
         )
-        assertTrue(locator.firstValue.parameter!!.all { it.matchType == PropertyLocator.MatchType.EQUALS })
-        assertEquals("project(id,name,href,webUrl,parentProjectId,parameters(property(name,value,inherited)))", fields.firstValue)
     }
 
     @Test
     fun mapsFailedOlderChainSearchToUpstream() {
         givenParent()
-        whenever(teamcityClient.getProjectsWithLocatorAndFields(any(), any())) doThrow feignException(500)
+        whenever(teamcityClient.getProjectsWithLocatorAndFields(ProjectLocatorMatcher.search(), any())) doThrow feignException(500)
 
         val e = assertThrows<UpstreamException> { service.createBuildChain(REQUEST) }
 
@@ -561,15 +565,15 @@ class BuildChainServiceImplTest {
         val e = assertThrows<IllegalStateException> { service.createBuildChain(REQUEST) }
 
         assertSame(failure, e)
-        verify(teamcityClient, times(2)).getProject(any<ProjectLocator>())
+        verify(teamcityClient).getProject(any<ProjectLocator>())
     }
 
     @Test
     fun doesNotClaimAProjectAnotherRequestCreated() {
         givenParent()
-        whenever(teamcityClient.getProject(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID)))
+        whenever(teamcityClient.getProjectsWithLocatorAndFields(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID), any()))
             .thenThrow(feignException(404))
-            .thenReturn(TeamcityProject(FIXED_PROJECT_ID, COMPONENT, href = "", webUrl = ""))
+            .thenReturn(TeamcityProjects(projects = listOf(TeamcityProject(FIXED_PROJECT_ID, COMPONENT, href = "", webUrl = ""))))
         whenever(creator.create(any(), any(), any())) doThrow feignException(400, "$TEAMCITY_URL/app/rest/projects")
 
         val e = assertThrows<AlreadyExistsException> { service.createBuildChain(REQUEST) }
@@ -607,24 +611,29 @@ class BuildChainServiceImplTest {
     }
 
     @Test
-    fun writesTheIncompleteMarkerWhenTheProjectIsCreatedAndTheCompleteOneLast() {
+    fun writesTheFiveParametersIncompleteWhenTheProjectIsCreatedAndOnlyTheCompleteStateLast() {
         givenParent()
         givenCreatorCreatesTheProjectAndReturns(RESULT)
 
         service.createBuildChain(REQUEST)
 
         inOrder(teamcityClient) {
-            verify(teamcityClient).setProjectDescription(ProjectLocatorMatcher.withId(PROJECT_ID), eq(INCOMPLETE_MARKER))
-            verify(teamcityClient).setProjectDescription(ProjectLocatorMatcher.withId(PROJECT_ID), eq(COMPLETE_MARKER))
+            verify(teamcityClient).setParameter(ConfigurationType.PROJECT, PROJECT_ID, "octopus.provisioning.componentId", "$COMPONENT_ID")
+            verify(teamcityClient).setParameter(ConfigurationType.PROJECT, PROJECT_ID, "octopus.provisioning.minorVersion", "1.0")
+            verify(teamcityClient).setParameter(ConfigurationType.PROJECT, PROJECT_ID, "octopus.provisioning.parentProjectId", PARENT)
+            verify(teamcityClient).setParameter(ConfigurationType.PROJECT, PROJECT_ID, "octopus.provisioning.configuration", "test@1")
+            verify(teamcityClient).setParameter(ConfigurationType.PROJECT, PROJECT_ID, STATE, "incomplete")
+            verify(teamcityClient).setParameter(ConfigurationType.PROJECT, PROJECT_ID, STATE, "complete")
         }
+        verify(teamcityClient, times(6)).setParameter(any(), any(), any(), any())
     }
 
     @Test
-    fun reportsTheProjectWhenTheCompleteMarkerCannotBeWritten() {
+    fun reportsTheProjectWhenTheCompleteStateCannotBeWritten() {
         val failure = feignException(500)
         givenParent()
         givenCreatorCreatesTheProjectAndReturns(RESULT)
-        whenever(teamcityClient.setProjectDescription(ProjectLocatorMatcher.withId(PROJECT_ID), eq(COMPLETE_MARKER))) doThrow failure
+        whenever(teamcityClient.setParameter(ConfigurationType.PROJECT, PROJECT_ID, STATE, "complete")) doThrow failure
 
         val e = assertThrows<PartiallyCreatedException> { service.createBuildChain(REQUEST) }
 
@@ -658,32 +667,83 @@ class BuildChainServiceImplTest {
         assertOnlyRead()
     }
 
-    @ParameterizedTest
-    @NullAndEmptySource
-    @ValueSource(strings = ["created by hand", "octopus-provisioning:v1 componentId=not-a-uuid", UNREADABLE_MARKER, INCOMPLETE_MARKER])
-    fun readsIncompleteWhenTheDescriptionIsNotACompleteMarker(description: String?) {
-        givenProjectAtTheFixedId(description, PARENT)
+    @Test
+    fun readsAbsentWhenTheLocatorFindsNoProject() {
+        whenever(teamcityClient.getProjectsWithLocatorAndFields(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID), any())) doReturn
+            TeamcityProjects(projects = emptyList())
+        givenSearchFinds()
 
         val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
 
-        assertEquals(BuildChainState.INCOMPLETE, state.state)
-        assertEquals(PARENT, state.parentProjectId)
-        assertEquals(emptyList<OlderChainDTO>(), state.olderChains)
+        assertEquals(BuildChainStateDTO(FIXED_PROJECT_ID, BuildChainState.ABSENT), state)
+    }
+
+    @Test
+    fun readsIncompleteWithoutAMarkerWhenTheProjectHasNoParameters() {
+        givenProjectAtTheFixedId(PARENT)
+
+        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
+
+        assertEquals(BuildChainStateDTO(FIXED_PROJECT_ID, BuildChainState.INCOMPLETE, PARENT), state)
+        assertOnlyRead()
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "octopus.provisioning.componentId",
+            "octopus.provisioning.minorVersion",
+            "octopus.provisioning.parentProjectId",
+            "octopus.provisioning.configuration",
+        ],
+    )
+    fun readsIncompleteWithoutAMarkerWhenAnIdentityValueIsMissingOrOnlyInherited(name: String) {
+        givenProjectAtTheFixedId(PARENT, *markerParameters(without = name))
+        assertIncompleteWithoutMarker()
+
+        givenProjectAtTheFixedId(PARENT, *markerParameters(inherited = name))
+        assertIncompleteWithoutMarker()
+    }
+
+    @Test
+    fun readsIncompleteWhenTheComponentIdIsNotAUuid() {
+        givenProjectAtTheFixedId(
+            PARENT,
+            *markerParameters(without = "octopus.provisioning.componentId"),
+            TeamcityProperty("octopus.provisioning.componentId", "not-a-uuid", false, null),
+        )
+
+        assertIncompleteWithoutMarker()
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = ["incomplete", "other"])
+    fun readsIncompleteWithTheMarkerWhenTheStateIsNotComplete(state: String?) {
+        givenProjectAtTheFixedId(PARENT, *markerParameters(state = state))
+
+        val result = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
+
+        assertEquals(BuildChainState.INCOMPLETE, result.state)
+        assertEquals(PARENT, result.parentProjectId)
+        assertEquals(BuildChainMarkerDTO(COMPONENT_ID, "1.0", PARENT, "test@1"), result.marker)
+        assertEquals(emptyList<OlderChainDTO>(), result.olderChains)
         assertOnlyRead()
     }
 
     @Test
-    fun readsIncompleteWithTheMarkerOfAnUnfinishedChain() {
-        givenProjectAtTheFixedId(INCOMPLETE_MARKER, PARENT)
+    fun readsIncompleteWhenTheCompleteStateIsOnlyInherited() {
+        givenProjectAtTheFixedId(PARENT, *markerParameters(inherited = STATE))
 
         val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
 
+        assertEquals(BuildChainState.INCOMPLETE, state.state)
         assertEquals(BuildChainMarkerDTO(COMPONENT_ID, "1.0", PARENT, "test@1"), state.marker)
     }
 
     @Test
     fun readsCompleteWithTheMarkerMapped() {
-        givenProjectAtTheFixedId(COMPLETE_MARKER, PARENT)
+        givenProjectAtTheFixedId(PARENT, *markerParameters())
 
         val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
 
@@ -697,13 +757,13 @@ class BuildChainServiceImplTest {
             state,
         )
         // A project at the fixed id is not searched for older chains.
-        verify(teamcityClient, never()).getProjectsWithLocatorAndFields(any(), any())
+        verify(teamcityClient, never()).getProjectsWithLocatorAndFields(ProjectLocatorMatcher.search(), any())
         assertOnlyRead()
     }
 
     @Test
     fun readsTheActualParentOfAMovedProject() {
-        givenProjectAtTheFixedId(COMPLETE_MARKER, "Moved_To")
+        givenProjectAtTheFixedId("Moved_To", *markerParameters())
 
         val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
 
@@ -720,7 +780,8 @@ class BuildChainServiceImplTest {
 
     @Test
     fun mapsMissingPermissionWhenReadingToForbiddenWithoutAParent() {
-        whenever(teamcityClient.getProject(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID))) doThrow feignException(403)
+        whenever(teamcityClient.getProjectsWithLocatorAndFields(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID), any())) doThrow
+            feignException(403)
 
         val e = assertThrows<ForbiddenException> { service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT) }
 
@@ -729,7 +790,8 @@ class BuildChainServiceImplTest {
 
     @Test
     fun mapsUnreachableTeamcityWhenReadingToUpstream() {
-        whenever(teamcityClient.getProject(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID))) doThrow feignException(500)
+        whenever(teamcityClient.getProjectsWithLocatorAndFields(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID), any())) doThrow
+            feignException(500)
 
         val e = assertThrows<UpstreamException> { service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT) }
 
@@ -737,21 +799,55 @@ class BuildChainServiceImplTest {
     }
 
     private fun givenNothingAtTheFixedId() {
-        whenever(teamcityClient.getProject(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID))) doThrow feignException(404)
+        whenever(teamcityClient.getProjectsWithLocatorAndFields(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID), any())) doThrow
+            feignException(404)
         givenSearchFinds()
     }
 
     private fun givenProjectAtTheFixedId(
-        description: String?,
         parentProjectId: String,
+        vararg parameters: TeamcityProperty,
     ) {
-        whenever(teamcityClient.getProject(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID))) doReturn
-            TeamcityProject(FIXED_PROJECT_ID, COMPONENT, parentProjectId, null, "", "", null, null, null, null, null, description)
+        whenever(teamcityClient.getProjectsWithLocatorAndFields(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID), any())) doReturn
+            TeamcityProjects(
+                projects = listOf(
+                    TeamcityProject(
+                        FIXED_PROJECT_ID,
+                        COMPONENT,
+                        parentProjectId,
+                        href = "",
+                        webUrl = "",
+                        parameters = ProjectParameters(parameters.toList()),
+                    ),
+                ),
+            )
+    }
+
+    /** The five parameters of a chain, set by the project itself unless named in [inherited]. */
+    private fun markerParameters(
+        state: String? = "complete",
+        without: String? = null,
+        inherited: String? = null,
+    ) = mapOf(
+        "octopus.provisioning.componentId" to COMPONENT_ID.toString(),
+        "octopus.provisioning.minorVersion" to "1.0",
+        "octopus.provisioning.parentProjectId" to PARENT,
+        "octopus.provisioning.configuration" to "test@1",
+        STATE to state,
+    ).filter { it.value != null && it.key != without }
+        .map { TeamcityProperty(it.key, it.value, it.key == inherited, null) }
+        .toTypedArray()
+
+    private fun assertIncompleteWithoutMarker() {
+        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
+
+        assertEquals(BuildChainState.INCOMPLETE, state.state)
+        assertNull(state.marker)
     }
 
     /** Reading the state changes nothing in TeamCity. */
     private fun assertOnlyRead() {
-        verify(teamcityClient, never()).setProjectDescription(any<ProjectLocator>(), any())
+        verify(teamcityClient, never()).setParameter(any(), any(), any(), any())
         verifyNoInteractions(creator)
     }
 
@@ -759,7 +855,7 @@ class BuildChainServiceImplTest {
     private fun givenCreatorCreatesTheProjectAndReturns(result: BuildChainResult) {
         whenever(creator.create(any(), any(), any())).thenAnswer { invocation ->
             invocation.getArgument<(TeamcityProject) -> Unit>(2)(TeamcityProject(PROJECT_ID, COMPONENT, href = "", webUrl = ""))
-            verify(teamcityClient).setProjectDescription(ProjectLocatorMatcher.withId(PROJECT_ID), eq(INCOMPLETE_MARKER))
+            verify(teamcityClient).setParameter(ConfigurationType.PROJECT, PROJECT_ID, STATE, "incomplete")
             result
         }
     }
@@ -774,12 +870,14 @@ class BuildChainServiceImplTest {
     /** The parent exists with these children, and nothing is at the fixed id or matches an older chain. */
     private fun givenParent(vararg children: TeamcityProject) {
         whenever(teamcityClient.getProject(ProjectLocatorMatcher.withId(PARENT))) doReturn parent(*children)
-        whenever(teamcityClient.getProject(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID))) doThrow feignException(404)
+        whenever(teamcityClient.getProjectsWithLocatorAndFields(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID), any())) doThrow
+            feignException(404)
         givenSearchFinds()
     }
 
     private fun givenSearchFinds(vararg projects: TeamcityProject) {
-        whenever(teamcityClient.getProjectsWithLocatorAndFields(any(), any())) doReturn TeamcityProjects(projects = projects.toList())
+        whenever(teamcityClient.getProjectsWithLocatorAndFields(ProjectLocatorMatcher.search(), any())) doReturn
+            TeamcityProjects(projects = projects.toList())
     }
 
     private fun olderChain(
@@ -822,6 +920,9 @@ class BuildChainServiceImplTest {
     /** ProjectLocator has no equals, so match the locator by its id. */
     private object ProjectLocatorMatcher {
         fun withId(id: String): ProjectLocator = org.mockito.kotlin.argThat { this.id == id }
+
+        /** The search for older chains, as opposed to the read by id. */
+        fun search(): ProjectLocator = org.mockito.kotlin.argThat { this.id == null }
     }
 
     companion object {
@@ -833,11 +934,7 @@ class BuildChainServiceImplTest {
         private val COMPONENT_ID = UUID.fromString("0b9c6c1e-3f4a-4d2b-8e57-6a1d2c3b4e5f")
         private const val FIXED_PROJECT_ID = "C_0b9c6c1e3f4a4d2b8e576a1d2c3b4e5f_1_0"
 
-        private const val MARKER_PREFIX = "octopus-provisioning:v1 componentId=0b9c6c1e-3f4a-4d2b-8e57-6a1d2c3b4e5f " +
-            "minorVersion=1.0 parentProjectId=Parent provisioningConfiguration=test@1"
-        private const val INCOMPLETE_MARKER = "$MARKER_PREFIX state=incomplete"
-        private const val COMPLETE_MARKER = "$MARKER_PREFIX state=complete"
-        private const val UNREADABLE_MARKER = "$MARKER_PREFIX state=other"
+        private const val STATE = "octopus.provisioning.state"
 
         private const val USERNAME = "service-account"
 

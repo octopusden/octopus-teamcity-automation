@@ -74,21 +74,23 @@ same parent (sibling project names are unique in TeamCity). A
 
 ### Requirement: The project records who it was created for and whether it is finished
 
-Right after the project is created, before anything else, the service SHALL write the marker
-`octopus-provisioning:v1 componentId=<uuid> minorVersion=<line> parentProjectId=<id> provisioningConfiguration=<value> state=incomplete`
-into the project description, and as the last action of the create SHALL rewrite it with
-`state=complete`.
+Right after the project is created, before anything else, the service SHALL set the project
+parameters `octopus.provisioning.componentId`, `octopus.provisioning.minorVersion`,
+`octopus.provisioning.parentProjectId` and `octopus.provisioning.configuration` to the request's values and
+`octopus.provisioning.state` to `incomplete`, and as the last action of the create SHALL set
+`octopus.provisioning.state` to `complete`. Project admins can edit these parameters, so they are not
+tamper-proof.
 
 #### Scenario: Successful create
 
 - **WHEN** a create succeeds
-- **THEN** the project description holds the request's identity and `state=complete`
+- **THEN** the project's parameters hold the request's identity and `octopus.provisioning.state` is `complete`
 
 #### Scenario: Failure halfway
 
 - **WHEN** the create fails after the project exists
-- **THEN** the service answers `502` with code `PARTIALLY_CREATED`, and the description says
-  `state=incomplete`
+- **THEN** the service answers `502` with code `PARTIALLY_CREATED`, and `octopus.provisioning.state` is
+  `incomplete`
 
 ### Requirement: A chain is created only when nothing is there
 
@@ -113,7 +115,7 @@ existing project.
 
 `GET /rest/api/1/build-chains/{componentId}/{minorVersion}?component=<name>` SHALL answer, without
 changing anything, the fixed project id, a `state` of `ABSENT`, `INCOMPLETE` or `COMPLETE`, and, when a
-project exists, its actual parent and its parsed marker. When the state is `ABSENT` it SHALL list the
+project exists, its actual parent and its marker. When the state is `ABSENT` it SHALL list the
 older chains found, with their parents.
 
 #### Scenario: Nothing created yet
@@ -128,8 +130,8 @@ older chains found, with their parents.
 
 #### Scenario: Incomplete chain
 
-- **WHEN** the project at the fixed id has no marker, an unreadable one, or `state=incomplete`
-- **THEN** `state` is `INCOMPLETE`, with its parent and its marker if readable
+- **WHEN** the project at the fixed id lacks one of the four identity parameters as its own value, or its own state is not `complete`
+- **THEN** `state` is `INCOMPLETE`, with its parent and its marker if the identity parameters are present
 
 #### Scenario: Complete chain under another parent
 
