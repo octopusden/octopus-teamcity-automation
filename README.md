@@ -193,7 +193,7 @@ Errors carry `errorCode` and `errorMessage`:
 
 | Status | `errorCode` | When |
 |---|---|---|
-| 400 | `VALIDATION` | A field is missing, blank or has surrounding whitespace; `provisioningConfiguration` contains whitespace; `minorVersion` has characters other than letters, digits and `.`; the extra stages or `stageOrder` are malformed |
+| 400 | `VALIDATION` | A field is missing, blank or has surrounding whitespace; `provisioningConfiguration` contains whitespace; `minorVersion` has characters other than letters, digits and `.`; `component` contains `,`, `(`, `)` or `:` (also on the state read); the extra stages or `stageOrder` are malformed |
 | 401 | `UNAUTHORIZED` | No token, or an invalid one |
 | 403 | `FORBIDDEN` | The token lacks `CREATE_BUILD_CHAINS`; the parent project is not under `build-chains.allowed-parent-projects`; an extra stage's template is not allowed; or the service's TeamCity account lacks a permission under the parent project (the message names the project) |
 | 404 | `NOT_FOUND` | The parent project, the component or its version does not exist |

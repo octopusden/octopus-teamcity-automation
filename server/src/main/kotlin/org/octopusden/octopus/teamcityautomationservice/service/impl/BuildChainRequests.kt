@@ -12,6 +12,8 @@ import java.util.UUID
 
 private val MINOR_VERSION = Regex("[A-Za-z0-9.]+")
 
+private const val LOCATOR_STRUCTURE = ",():"
+
 private val PROJECT_ID = Regex("[A-Za-z0-9_]+")
 
 internal fun isValidMinorVersion(minorVersion: String) = MINOR_VERSION.matches(minorVersion)
@@ -20,6 +22,17 @@ internal fun isValidMinorVersion(minorVersion: String) = MINOR_VERSION.matches(m
 internal fun requireValidMinorVersion(minorVersion: String) {
     if (!isValidMinorVersion(minorVersion)) {
         throw ValidationException("minorVersion: must contain only letters, digits and '.'")
+    }
+}
+
+// These characters are locator structure and TeamCity's locator expander leaves them alone, so they would break the locator.
+// The message does not echo the value: it is caller input.
+internal fun requireLocatorSafe(
+    name: String,
+    value: String,
+) {
+    if (value.any { it in LOCATOR_STRUCTURE }) {
+        throw ValidationException("$name: must not contain ',', '(', ')' or ':'")
     }
 }
 
@@ -46,6 +59,7 @@ internal fun projectName(
 
 internal fun CreateBuildChainRequest.toBuildChainRequest(): BuildChainRequest {
     requireValidMinorVersion(minorVersion)
+    requireLocatorSafe("component", component)
     return try {
         BuildChainRequest(
             parentProjectId,

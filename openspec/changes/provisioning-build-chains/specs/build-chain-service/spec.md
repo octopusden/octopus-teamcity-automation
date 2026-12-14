@@ -77,6 +77,11 @@ same parent (sibling project names are unique in TeamCity). A
 - **WHEN** `minorVersion` is `1_2`
 - **THEN** the service answers `400` with code `VALIDATION` and nothing is created
 
+#### Scenario: Component that would break a TeamCity locator
+
+- **WHEN** `component` contains `,`, `(`, `)` or `:`, in a create or in a state read
+- **THEN** the service answers `400` with code `VALIDATION` and calls neither TeamCity nor the components registry
+
 ### Requirement: The project records who it was created for and whether it is finished
 
 Right after the project is created, before anything else, the service SHALL set the project

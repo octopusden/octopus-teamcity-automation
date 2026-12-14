@@ -196,6 +196,26 @@ class BuildChainServiceImplTest {
     }
 
     @Test
+    fun rejectsComponentWithLocatorCharactersBeforeCallingAnything() {
+        listOf("billing,x", "billing(x", "billing)", "billing:x").forEach { component ->
+            val e = assertThrows<ValidationException> { service.createBuildChain(REQUEST.copy(component = component)) }
+
+            assertEquals("component: must not contain ',', '(', ')' or ':'", e.message)
+        }
+        verifyNoInteractions(teamcityClient, creator)
+    }
+
+    @Test
+    fun acceptsComponentNameWithDashUnderscoreDotAndSpace() {
+        givenParent()
+        whenever(creator.create(any(), any(), any())) doReturn RESULT
+
+        service.createBuildChain(REQUEST.copy(component = "my-comp_1.x y"))
+
+        verify(creator).create(any(), any(), any())
+    }
+
+    @Test
     fun refusesAParentThatIsNotAllowedBeforeReadingAnything() {
         whenever(teamcityClient.getProjectsWithLocatorAndFields(any(), any())) doReturn TeamcityProjects(projects = emptyList())
 
@@ -890,6 +910,13 @@ class BuildChainServiceImplTest {
 
         assertEquals("Moved_To", state.parentProjectId)
         assertEquals(PARENT, state.marker!!.parentProjectId)
+    }
+
+    @Test
+    fun rejectsComponentWithLocatorCharactersWhenReadingBeforeCallingAnything() {
+        assertThrows<ValidationException> { service.getBuildChainState(COMPONENT_ID, "1.0", "billing,x") }
+
+        verifyNoInteractions(teamcityClient, creator)
     }
 
     @Test
