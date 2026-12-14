@@ -12,10 +12,24 @@ import java.util.UUID
 
 private val MINOR_VERSION = Regex("[A-Za-z0-9.]+")
 
+private val PROJECT_ID = Regex("[A-Za-z0-9_]+")
+
+internal fun isValidMinorVersion(minorVersion: String) = MINOR_VERSION.matches(minorVersion)
+
 // Another character could make two minor versions map to one id.
 internal fun requireValidMinorVersion(minorVersion: String) {
-    if (!MINOR_VERSION.matches(minorVersion)) {
+    if (!isValidMinorVersion(minorVersion)) {
         throw ValidationException("minorVersion: must contain only letters, digits and '.'")
+    }
+}
+
+// What a TeamCity project id may contain.
+internal fun requireValidProjectId(
+    name: String,
+    projectId: String,
+) {
+    if (!PROJECT_ID.matches(projectId)) {
+        throw ValidationException("$name: must contain only letters, digits and '_'")
     }
 }
 

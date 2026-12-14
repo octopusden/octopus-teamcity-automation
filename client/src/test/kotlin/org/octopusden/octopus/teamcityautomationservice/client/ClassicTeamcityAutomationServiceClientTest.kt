@@ -144,6 +144,16 @@ class ClassicTeamcityAutomationServiceClientTest {
     }
 
     @Test
+    fun sendsTheParentProjectIdOfTheStateReadWhenGiven() {
+        status = 200
+        responseBody = """{"projectId":"C_1_0","state":"ABSENT","parentProjectId":null,"marker":null,"olderChains":[]}"""
+
+        client.getBuildChainState(COMPONENT_ID, "1.0", "component", "Parent_1")
+
+        assertEquals("/rest/api/1/build-chains/$COMPONENT_ID/1.0?component=component&parentProjectId=Parent_1", receivedUri)
+    }
+
+    @Test
     fun rethrowsTheServiceExceptionOfTheStateRead() {
         status = 400
         responseBody = """{"errorCode":"VALIDATION","errorMessage":"message"}"""

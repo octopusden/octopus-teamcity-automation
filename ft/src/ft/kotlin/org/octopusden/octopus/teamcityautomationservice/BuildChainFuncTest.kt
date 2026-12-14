@@ -304,6 +304,67 @@ class BuildChainFuncTest {
         )
     }
 
+    @ParameterizedTest
+    @MethodSource("servers")
+    fun createsTwoVersionLinesOfOneComponentUnderOneParent(server: TeamcityServer) {
+        server.resetParentProject()
+
+        val first = server.service.createBuildChain(request("ee-component"))
+        val second = server.service.createBuildChain(request("ee-component").copy(minorVersion = "1.1"))
+
+        Assertions.assertNotEquals(first.projectId, second.projectId)
+        Assertions.assertEquals("ee-component 1.0", server.client.getProject(first.projectId).name)
+        Assertions.assertEquals("ee-component 1.1", server.client.getProject(second.projectId).name)
+    }
+
+    /** A project made by hand and named after the component alone, with no PROJECT_VERSION of its own. */
+    @ParameterizedTest
+    @MethodSource("servers")
+    fun rejectsSiblingNamedAfterTheComponentWithoutCreatingAnything(server: TeamcityServer) {
+        server.resetParentProject()
+        val sibling = "SiblingOfEeComponent"
+        runCatching { server.client.deleteProject(sibling) }
+        server.client.createProject(TeamcityCreateProject(sibling, "ee-component", TeamcityLinkProject(PARENT_PROJECT)))
+        try {
+            val e = Assertions.assertThrows(AlreadyExistsException::class.java) {
+                server.service.createBuildChain(request("ee-component"))
+            }
+
+            Assertions.assertEquals(ConflictReason.OLDER_CHAIN, e.reason)
+            Assertions.assertEquals(sibling, e.projectId)
+            server.assertNoProject(projectIdOf("ee-component"))
+        } finally {
+            server.client.deleteProject(sibling)
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("servers")
+    fun readsAbsentListingASiblingNamedAfterTheComponent(server: TeamcityServer) {
+        server.resetParentProject()
+        val sibling = "SiblingOfEeComponent"
+        runCatching { server.client.deleteProject(sibling) }
+        server.client.createProject(TeamcityCreateProject(sibling, "ee-component", TeamcityLinkProject(PARENT_PROJECT)))
+        try {
+            val state = server.service.getBuildChainState(componentIdOf("ee-component"), "1.0", "ee-component", PARENT_PROJECT)
+
+            Assertions.assertEquals(
+                BuildChainStateDTO(
+                    projectIdOf("ee-component"),
+                    BuildChainState.ABSENT,
+                    olderChains = listOf(OlderChainDTO(sibling, PARENT_PROJECT)),
+                ),
+                state,
+            )
+            Assertions.assertEquals(
+                emptyList<OlderChainDTO>(),
+                server.service.getBuildChainState(componentIdOf("ee-component"), "1.0", "ee-component").olderChains,
+            )
+        } finally {
+            server.client.deleteProject(sibling)
+        }
+    }
+
     /** A chain made before ids were fixed: another parent, own parameters, no fixed id. */
     @ParameterizedTest
     @MethodSource("servers")

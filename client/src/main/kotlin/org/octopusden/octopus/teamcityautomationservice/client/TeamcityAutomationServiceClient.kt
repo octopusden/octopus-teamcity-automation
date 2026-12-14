@@ -13,10 +13,11 @@ interface TeamcityAutomationServiceClient {
     @Headers("Content-Type: application/json")
     fun createBuildChain(request: CreateBuildChainRequest): BuildChainDTO
 
-    @RequestLine("GET /rest/api/1/build-chains/{componentId}/{minorVersion}?component={component}")
+    @RequestLine("GET /rest/api/1/build-chains/{componentId}/{minorVersion}?component={component}&parentProjectId={parentProjectId}")
     fun getBuildChainState(
         @Param("componentId") componentId: UUID,
         @Param("minorVersion") minorVersion: String,
         @Param("component") component: String,
+        @Param("parentProjectId") parentProjectId: String? = null,
     ): BuildChainStateDTO
 }

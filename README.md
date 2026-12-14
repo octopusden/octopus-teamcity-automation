@@ -141,7 +141,7 @@ finished, so a chain created by the service can be recognised by them, and a hal
 a finished one. Only the project's own values count, not ones inherited from a parent. Project admins can
 still edit the parameters, so this is less exposed than the description was, but not tamper-proof.
 
-`GET /rest/api/1/build-chains/{componentId}/{minorVersion}?component=<name>` reports what TeamCity
+`GET /rest/api/1/build-chains/{componentId}/{minorVersion}?component=<name>[&parentProjectId=<id>]` reports what TeamCity
 holds for a chain without changing anything:
 
 ```json
@@ -165,6 +165,10 @@ own parameters say, `null` when one of the four identity parameters is missing; 
 project exists. `olderChains` is filled only for `ABSENT`: projects made before chains had fixed ids
 whose own parameters name the same `component` and `minorVersion`, each with its `projectId` and
 `parentProjectId`.
+
+The optional query parameter `parentProjectId` (letters, digits and `_`, otherwise `400`) adds to
+`olderChains`, for `ABSENT`, a project under that parent named just `<component>` that would block a create:
+its own `PROJECT_VERSION` is missing, is not a valid minor version, or equals `minorVersion`.
 
 ### Authentication
 
@@ -190,7 +194,7 @@ Errors carry `errorCode` and `errorMessage`:
 | 401 | `UNAUTHORIZED` | No token, or an invalid one |
 | 403 | `FORBIDDEN` | The token lacks `CREATE_BUILD_CHAINS`; the parent project is not under `build-chains.allowed-parent-projects`; an extra stage's template is not allowed; or the service's TeamCity account lacks a permission under the parent project (the message names the project) |
 | 404 | `NOT_FOUND` | The parent project, the component or its version does not exist |
-| 409 | `ALREADY_EXISTS` | `projectId` names the project in the way. With `reason` `FIXED_ID_TAKEN` a project exists at the chain's fixed id; with `OLDER_CHAIN` a chain made before ids were fixed has the same component and minor version. Without a `reason`, a project named `<component> <minorVersion>` already exists under the parent. Nothing is changed |
+| 409 | `ALREADY_EXISTS` | `projectId` names the project in the way. With `reason` `FIXED_ID_TAKEN` a project exists at the chain's fixed id; with `OLDER_CHAIN` a chain made before ids were fixed has the same component and minor version, or a project under the parent is named just `<component>` and has no usable own `PROJECT_VERSION` (missing, not a minor version) or the same one. Without a `reason`, a project named `<component> <minorVersion>` already exists under the parent. Nothing is changed |
 | 422 | `UNSUPPORTED_COMPONENT` | The build system or the VCS roots cannot be turned into a chain; an extra stage's template does not exist; or an extra stage takes `RC` values from a component that has no RC |
 | 502 | `PARTIALLY_CREATED` | Creation failed after the project was created; `projectId` and `buildTypeIds` name what exists. Delete the project before trying again |
 | 409 | `ALREADY_EXISTS` | Another request created the same project while this one ran; `projectId` names it and this request created nothing |

@@ -39,6 +39,7 @@ import org.octopusden.octopus.components.registry.core.exceptions.NotFoundExcept
  * caller needs on top of it: a check that nothing exists yet, and an account of what exists after a
  * failure. The servers and the TeamCity account are the configured ones, not the caller's.
  */
+@Suppress("TooManyFunctions") // one service, and each step of the create and the state read is a small function here
 @Service
 class BuildChainServiceImpl(
     private val teamcityClient: TeamcityClient,
@@ -93,6 +94,15 @@ class BuildChainServiceImpl(
                 ConflictReason.OLDER_CHAIN,
             )
         }
+        findUnversionedSibling(call, request.parentProjectId)?.let { older ->
+            throw AlreadyExistsException(
+                "A chain for '${request.component}' ${request.minorVersion} may already exist as '${older.id}', " +
+                    "made before chains had fixed ids" +
+                    if (older.ownParameter(PROJECT_VERSION) == request.minorVersion) "" else ", without a usable $PROJECT_VERSION",
+                older.id,
+                ConflictReason.OLDER_CHAIN,
+            )
+        }
         val projectName = projectName(request.component, request.minorVersion)
         parentProject.findChild(projectName)?.let { existing ->
             throw AlreadyExistsException(
@@ -130,8 +140,10 @@ class BuildChainServiceImpl(
         componentId: UUID,
         minorVersion: String,
         component: String,
+        parentProjectId: String?,
     ): BuildChainStateDTO {
         requireValidMinorVersion(minorVersion)
+        parentProjectId?.let { requireValidProjectId("parentProjectId", it) }
         val projectId = fixedProjectId(componentId, minorVersion)
         // The id only: it is built from a UUID and a checked minor version, while `component` is unchecked caller input.
         log.info("Read the state of build chain {}", projectId)
@@ -141,7 +153,9 @@ class BuildChainServiceImpl(
             ?: return BuildChainStateDTO(
                 projectId,
                 BuildChainState.ABSENT,
-                olderChains = findOlderChains(call).map { OlderChainDTO(it.id, it.parentProjectId.orEmpty()) },
+                olderChains = (findOlderChains(call) + listOfNotNull(parentProjectId?.let { findUnversionedSibling(call, it) }))
+                    .distinctBy { it.id }
+                    .map { OlderChainDTO(it.id, it.parentProjectId.orEmpty()) },
             )
         val marker = BuildChainMarker.of(project)
         return BuildChainStateDTO(
@@ -232,6 +246,32 @@ class BuildChainServiceImpl(
         // inherited from an ancestor, which do not make a project a chain.
         return projects.filter {
             it.hasOwnParameter(COMPONENT_NAME, call.component) && it.hasOwnParameter(PROJECT_VERSION, call.minorVersion)
+        }
+    }
+
+    /**
+     * A project named just the component under the parent that may be an older chain: made before chains had
+     * fixed ids and named after the component alone. Its own PROJECT_VERSION is missing, cannot be a minor version
+     * or is this one; another valid version is another version line.
+     */
+    @Suppress("SwallowedException")
+    private fun findUnversionedSibling(
+        call: Call,
+        parentProjectId: String,
+    ): TeamcityProject? {
+        val locator = ProjectLocator(name = call.component, parentProject = ProjectLocator(id = parentProjectId))
+        val projects = try {
+            teamcityClient.getProjectsWithLocatorAndFields(locator, PROJECT_FIELDS).projects
+        } catch (e: FeignException.NotFound) {
+            return null
+        } catch (e: FeignException) {
+            throw toServiceException(e, call)
+        }
+        // The locator may match loosely, so the name and the parent are checked here.
+        return projects.firstOrNull {
+            it.name == call.component &&
+                it.parentProjectId == parentProjectId &&
+                it.blocksMinorVersion(call.minorVersion)
         }
     }
 

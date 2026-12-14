@@ -37,3 +37,9 @@ internal fun TeamcityClient.writeMarker(
     setParameter(ConfigurationType.PROJECT, projectId, CONFIGURATION, marker.provisioningConfiguration)
     setParameter(ConfigurationType.PROJECT, projectId, STATE, if (marker.complete) STATE_COMPLETE else STATE_INCOMPLETE)
 }
+
+/** An older chain for the minor version: the project's own PROJECT_VERSION is missing, not a minor version, or this one. */
+internal fun TeamcityProject.blocksMinorVersion(minorVersion: String): Boolean {
+    val version = ownParameter("PROJECT_VERSION")
+    return version == null || !isValidMinorVersion(version) || version == minorVersion
+}

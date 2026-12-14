@@ -13,6 +13,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.never
@@ -293,6 +294,17 @@ class BuildChainControllerTest {
     }
 
     @Test
+    fun passesTheOptionalParentProjectIdOfTheStateRead() {
+        whenever(buildChainService.getBuildChainState(COMPONENT_ID, "1.0", "component", "Parent")) doReturn
+            BuildChainStateDTO("C_1_0", BuildChainState.ABSENT, olderChains = listOf(OlderChainDTO("Old_1", "Parent")))
+
+        getState(COMPONENT_ID.toString(), "1.0", "component&parentProjectId=Parent").andExpect {
+            status { isOk() }
+            jsonPath("$.olderChains[0].projectId") { value("Old_1") }
+        }
+    }
+
+    @Test
     fun rejectsStateReadWithoutComponent() {
         mockMvc.get("/rest/api/1/build-chains/$COMPONENT_ID/1.0") { with(provisionerJwt()) }.andExpect {
             status { isBadRequest() }
@@ -314,7 +326,7 @@ class BuildChainControllerTest {
 
     @Test
     fun rejectsStateReadOfBadMinorVersion() {
-        whenever(buildChainService.getBuildChainState(any(), any(), any())) doThrow
+        whenever(buildChainService.getBuildChainState(any(), any(), any(), anyOrNull())) doThrow
             ValidationException("minorVersion: must contain only letters, digits and '.'")
 
         getState(COMPONENT_ID.toString(), "1_0", "component").andExpect {

@@ -55,13 +55,16 @@ octopus.provisioning.configuration, octopus.provisioning.state (incomplete | com
 ### 3. Create only when nothing is there; the caller judges what it finds
 
 Before writing, the service reads the project at the fixed id; only if there is none, it searches for
-an older chain (own `COMPONENT_NAME` = `component` and `PROJECT_VERSION` = `minorVersion`).
+an older chain (own `COMPONENT_NAME` = `component` and `PROJECT_VERSION` = `minorVersion`). A project under
+the parent named just `<component>` is also an older chain when its own `PROJECT_VERSION` is missing, is not
+a valid minor version, or equals `minorVersion`; another valid version is another version line.
 
 | Found | Answer |
 |---|---|
 | nothing | create, `201` |
 | a project at the fixed id | `409 ALREADY_EXISTS`, reason `FIXED_ID_TAKEN`, its id |
 | an older chain | `409 ALREADY_EXISTS`, reason `OLDER_CHAIN`, its id |
+| a sibling named just `<component>` as above | `409 ALREADY_EXISTS`, reason `OLDER_CHAIN`, its id |
 | a sibling named `<component> <minorVersion>` | `409 ALREADY_EXISTS`, no reason, its id |
 
 The create does not decide whether a project at the fixed id is "done" or a conflict. The provisioning
@@ -72,7 +75,7 @@ A failure halfway still answers `502 PARTIALLY_CREATED`; the project stays `inco
 
 ### 4. State read
 
-`GET /rest/api/1/build-chains/{componentId}/{minorVersion}?component=<name>` answers:
+`GET /rest/api/1/build-chains/{componentId}/{minorVersion}?component=<name>[&parentProjectId=<id>]` answers:
 
 ```json
 { "projectId": "C_..._1_2", "state": "ABSENT | INCOMPLETE | COMPLETE",
@@ -82,7 +85,8 @@ A failure halfway still answers `502 PARTIALLY_CREATED`; the project stays `inco
 ```
 
 `parentProjectId` is the project's actual parent, so a moved project shows. `olderChains` is filled
-only when the state is `ABSENT`. The `component` query parameter is needed for the older-chain search.
+only when the state is `ABSENT`. The `component` query parameter is needed for the older-chain search. With the optional `parentProjectId`
+(letters, digits and `_`) it also lists a sibling named just `<component>` under that parent, by the same rule as the create.
 
 ### 5. Authentication and allow-lists
 

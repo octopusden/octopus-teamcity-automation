@@ -35,5 +35,6 @@ class BuildChainController(
         @PathVariable componentId: UUID,
         @PathVariable minorVersion: String,
         @RequestParam component: String,
-    ): BuildChainStateDTO = buildChainService.getBuildChainState(componentId, minorVersion, component)
+        @RequestParam(required = false) parentProjectId: String?,
+    ): BuildChainStateDTO = buildChainService.getBuildChainState(componentId, minorVersion, component, parentProjectId)
 }

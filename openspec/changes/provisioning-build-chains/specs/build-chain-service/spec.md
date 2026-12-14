@@ -96,7 +96,9 @@ tamper-proof.
 
 Before writing, the service SHALL read the project at the fixed id and, when there is none, search for
 an older chain: a project whose own `COMPONENT_NAME` is `component` and own `PROJECT_VERSION` is
-`minorVersion`. It SHALL create only when neither exists, and SHALL never change, move or delete an
+`minorVersion`. It SHALL also treat as an older chain a project under the request's parent named just
+`component` whose own `PROJECT_VERSION` is missing, is not a valid minor version, or equals `minorVersion`.
+It SHALL create only when none exists, and SHALL never change, move or delete an
 existing project.
 
 #### Scenario: Project at the fixed id
@@ -110,6 +112,18 @@ existing project.
 - **WHEN** nothing is at the fixed id and an older chain matches
 - **THEN** the service answers `409` with code `ALREADY_EXISTS`, reason `OLDER_CHAIN`, and its id, and
   nothing is created
+
+#### Scenario: Sibling named after the component
+
+- **WHEN** nothing is at the fixed id and a project under the parent is named just `component` with no own
+  `PROJECT_VERSION`, an unusable one such as `1.0.x`, or `minorVersion`
+- **THEN** the service answers `409` with code `ALREADY_EXISTS`, reason `OLDER_CHAIN`, and its id, and
+  nothing is created
+
+#### Scenario: Sibling of another version line
+
+- **WHEN** a project under the parent is named just `component` with another valid own `PROJECT_VERSION`
+- **THEN** the chain is created
 
 ### Requirement: The state of a chain can be read
 
@@ -127,6 +141,17 @@ older chains found, with their parents.
 
 - **WHEN** nothing is at the fixed id and an older chain matches
 - **THEN** `state` is `ABSENT` and `olderChains` lists it
+
+#### Scenario: Sibling named after the component
+
+- **WHEN** the state is `ABSENT` and the optional `parentProjectId` is given and a project under it is named
+  just `component` and would block a create
+- **THEN** `olderChains` lists it, once; without `parentProjectId` it is not looked for
+
+#### Scenario: Invalid parent project id
+
+- **WHEN** `parentProjectId` contains a character other than a letter, a digit or `_`
+- **THEN** the answer is `400` with code `VALIDATION`
 
 #### Scenario: Incomplete chain
 

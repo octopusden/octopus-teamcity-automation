@@ -44,7 +44,8 @@ class ClassicTeamcityAutomationServiceClient(
         componentId: UUID,
         minorVersion: String,
         component: String,
-    ): BuildChainStateDTO = client.getBuildChainState(componentId, minorVersion, component)
+        parentProjectId: String?,
+    ): BuildChainStateDTO = client.getBuildChainState(componentId, minorVersion, component, parentProjectId)
 
     companion object {
         private fun getMapper(): ObjectMapper =

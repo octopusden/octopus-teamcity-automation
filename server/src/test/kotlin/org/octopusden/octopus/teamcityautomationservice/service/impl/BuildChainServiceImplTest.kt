@@ -338,14 +338,93 @@ class BuildChainServiceImplTest {
     }
 
     @Test
-    fun aSiblingNamedOnlyAfterTheComponentDoesNotBlockANewVersionLine() {
-        givenParent(TeamcityProject(PROJECT_ID, COMPONENT, href = "", webUrl = ""))
-        whenever(creator.create(any(), any(), any())) doReturn
-            BuildChainResult(FIXED_PROJECT_ID, "${FIXED_PROJECT_ID}_10", null, null, "${FIXED_PROJECT_ID}_40")
+    fun aSiblingNamedOnlyAfterTheComponentWithAnotherValidVersionDoesNotBlockANewVersionLine() {
+        givenParent()
+        givenSiblingFinds(sibling("Old_Sibling", version = "2.0"))
+        whenever(creator.create(any(), any(), any())) doReturn RESULT
 
         service.createBuildChain(REQUEST)
 
         verify(creator).create(any(), any(), any())
+    }
+
+    @Test
+    fun refusesASiblingNamedOnlyAfterTheComponentWithoutOwnVersion() {
+        givenParent()
+        givenSiblingFinds(sibling("Old_Sibling", version = null))
+
+        val e = assertThrows<AlreadyExistsException> { service.createBuildChain(REQUEST) }
+
+        assertEquals("Old_Sibling", e.projectId)
+        assertEquals(ConflictReason.OLDER_CHAIN, e.reason)
+        assertTrue(e.message!!.contains("without a usable PROJECT_VERSION"))
+        verify(creator, never()).create(any(), any(), any())
+    }
+
+    @Test
+    fun refusesASiblingNamedOnlyAfterTheComponentWithOnlyAnInheritedVersion() {
+        givenParent()
+        givenSiblingFinds(sibling("Old_Sibling", version = "2.0", versionInherited = true))
+
+        val e = assertThrows<AlreadyExistsException> { service.createBuildChain(REQUEST) }
+
+        assertEquals("Old_Sibling", e.projectId)
+        assertEquals(ConflictReason.OLDER_CHAIN, e.reason)
+        verify(creator, never()).create(any(), any(), any())
+    }
+
+    @Test
+    fun refusesASiblingNamedOnlyAfterTheComponentWithAVersionThatIsNotAMinorVersion() {
+        givenParent()
+        givenSiblingFinds(sibling("Old_Sibling", version = "1.0.*"))
+
+        val e = assertThrows<AlreadyExistsException> { service.createBuildChain(REQUEST) }
+
+        assertEquals("Old_Sibling", e.projectId)
+        assertEquals(ConflictReason.OLDER_CHAIN, e.reason)
+        verify(creator, never()).create(any(), any(), any())
+    }
+
+    @Test
+    fun refusesASiblingNamedOnlyAfterTheComponentWithTheSameVersion() {
+        givenParent()
+        givenSiblingFinds(sibling("Old_Sibling", version = "1.0"))
+
+        val e = assertThrows<AlreadyExistsException> { service.createBuildChain(REQUEST) }
+
+        assertEquals("Old_Sibling", e.projectId)
+        assertEquals(ConflictReason.OLDER_CHAIN, e.reason)
+        assertFalse(e.message!!.contains("without a usable"))
+        verify(creator, never()).create(any(), any(), any())
+    }
+
+    @Test
+    fun ignoresAProjectWithAnotherNameOrParentFromTheSiblingSearch() {
+        givenParent()
+        givenSiblingFinds(
+            sibling("Other_Name", version = null, name = "$COMPONENT 2.0"),
+            sibling("Other_Parent", version = null, parentProjectId = "Elsewhere"),
+        )
+        whenever(creator.create(any(), any(), any())) doReturn RESULT
+
+        service.createBuildChain(REQUEST)
+
+        verify(creator).create(any(), any(), any())
+        val locator = argumentCaptor<ProjectLocator>()
+        verify(teamcityClient, times(3)).getProjectsWithLocatorAndFields(locator.capture(), any())
+        val search = locator.allValues.single { it.name != null }
+        assertEquals(COMPONENT, search.name)
+        assertEquals(PARENT, search.parentProject!!.id)
+    }
+
+    @Test
+    fun mapsFailedSiblingSearchToUpstream() {
+        givenParent()
+        whenever(teamcityClient.getProjectsWithLocatorAndFields(ProjectLocatorMatcher.sibling(), any())) doThrow feignException(500)
+
+        assertThrows<UpstreamException> { service.createBuildChain(REQUEST) }
+
+        verify(creator, never()).create(any(), any(), any())
     }
 
     @Test
@@ -409,9 +488,9 @@ class BuildChainServiceImplTest {
 
         val locator = argumentCaptor<ProjectLocator>()
         val fields = argumentCaptor<String>()
-        // Once by the fixed id, once for the older chains.
-        verify(teamcityClient, times(2)).getProjectsWithLocatorAndFields(locator.capture(), fields.capture())
-        val search = locator.allValues.single { it.id == null }
+        // By the fixed id, for the older chains and for the sibling named after the component.
+        verify(teamcityClient, times(3)).getProjectsWithLocatorAndFields(locator.capture(), fields.capture())
+        val search = locator.allValues.single { it.id == null && it.name == null }
         assertEquals(listOf("COMPONENT_NAME" to COMPONENT), search.parameter!!.map { it.name to it.value })
         assertTrue(search.parameter!!.all { it.matchType == PropertyLocator.MatchType.EQUALS })
         assertEquals(
@@ -668,6 +747,48 @@ class BuildChainServiceImplTest {
     }
 
     @Test
+    fun readsAbsentListingASiblingNamedAfterTheComponentWhenTheParentIsGiven() {
+        givenNothingAtTheFixedId()
+        givenSiblingFinds(sibling("Old_Sibling", version = null))
+
+        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT, PARENT)
+
+        assertEquals(listOf(OlderChainDTO("Old_Sibling", PARENT)), state.olderChains)
+        assertOnlyRead()
+    }
+
+    @Test
+    fun readsAbsentListingASiblingOnlyOnceWhenTheSearchByParameterFoundItToo() {
+        givenNothingAtTheFixedId()
+        givenSearchFinds(olderChain("Old_Sibling", parentProjectId = PARENT))
+        givenSiblingFinds(sibling("Old_Sibling", version = "1.0"))
+
+        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT, PARENT)
+
+        assertEquals(listOf(OlderChainDTO("Old_Sibling", PARENT)), state.olderChains)
+    }
+
+    @Test
+    fun readsAbsentWithoutLookingForASiblingWhenNoParentIsGiven() {
+        givenNothingAtTheFixedId()
+
+        service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
+
+        val locator = argumentCaptor<ProjectLocator>()
+        verify(teamcityClient, times(2)).getProjectsWithLocatorAndFields(locator.capture(), any())
+        assertTrue(locator.allValues.all { it.name == null })
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["", "Parent-1", "Parent 1", "Parent.1", "Pärent"])
+    fun rejectsAParentProjectIdThatIsNotAProjectIdBeforeCallingAnything(parentProjectId: String) {
+        val e = assertThrows<ValidationException> { service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT, parentProjectId) }
+
+        assertEquals("parentProjectId: must contain only letters, digits and '_'", e.message)
+        verifyNoInteractions(teamcityClient, creator)
+    }
+
+    @Test
     fun readsAbsentWhenTheLocatorFindsNoProject() {
         whenever(teamcityClient.getProjectsWithLocatorAndFields(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID), any())) doReturn
             TeamcityProjects(projects = emptyList())
@@ -873,7 +994,29 @@ class BuildChainServiceImplTest {
         whenever(teamcityClient.getProjectsWithLocatorAndFields(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID), any())) doThrow
             feignException(404)
         givenSearchFinds()
+        givenSiblingFinds()
     }
+
+    private fun givenSiblingFinds(vararg projects: TeamcityProject) {
+        whenever(teamcityClient.getProjectsWithLocatorAndFields(ProjectLocatorMatcher.sibling(), any())) doReturn
+            TeamcityProjects(projects = projects.toList())
+    }
+
+    /** A project under the parent named after the component alone; [version] null means it has no PROJECT_VERSION. */
+    private fun sibling(
+        id: String,
+        version: String?,
+        versionInherited: Boolean = false,
+        name: String = COMPONENT,
+        parentProjectId: String = PARENT,
+    ) = TeamcityProject(
+        id,
+        name,
+        parentProjectId,
+        href = "",
+        webUrl = "",
+        parameters = ProjectParameters(listOfNotNull(version?.let { TeamcityProperty("PROJECT_VERSION", it, versionInherited, null) })),
+    )
 
     private fun givenSearchFinds(vararg projects: TeamcityProject) {
         whenever(teamcityClient.getProjectsWithLocatorAndFields(ProjectLocatorMatcher.search(), any())) doReturn
@@ -922,7 +1065,10 @@ class BuildChainServiceImplTest {
         fun withId(id: String): ProjectLocator = org.mockito.kotlin.argThat { this.id == id }
 
         /** The search for older chains, as opposed to the read by id. */
-        fun search(): ProjectLocator = org.mockito.kotlin.argThat { this.id == null }
+        fun search(): ProjectLocator = org.mockito.kotlin.argThat { this.id == null && this.name == null }
+
+        /** The search for a sibling named after the component, under the parent. */
+        fun sibling(): ProjectLocator = org.mockito.kotlin.argThat { this.name != null }
     }
 
     companion object {
