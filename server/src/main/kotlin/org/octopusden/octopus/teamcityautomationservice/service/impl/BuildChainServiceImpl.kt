@@ -140,11 +140,11 @@ class BuildChainServiceImpl(
         componentId: UUID,
         minorVersion: String,
         component: String,
-        parentProjectId: String?,
+        parentProjectId: String,
     ): BuildChainStateDTO {
         requireValidMinorVersion(minorVersion)
         requireLocatorSafe("component", component)
-        parentProjectId?.let { requireValidProjectId("parentProjectId", it) }
+        requireValidProjectId("parentProjectId", parentProjectId)
         val projectId = fixedProjectId(componentId, minorVersion)
         // The id only: it is built from a UUID and a checked minor version, while `component` is unchecked caller input.
         log.info("Read the state of build chain {}", projectId)
@@ -154,7 +154,7 @@ class BuildChainServiceImpl(
             ?: return BuildChainStateDTO(
                 projectId,
                 BuildChainState.ABSENT,
-                olderChains = (findOlderChains(call) + listOfNotNull(parentProjectId?.let { findUnversionedSibling(call, it) }))
+                olderChains = (findOlderChains(call) + listOfNotNull(findUnversionedSibling(call, parentProjectId)))
                     .distinctBy { it.id }
                     .map { OlderChainDTO(it.id, it.parentProjectId.orEmpty()) },
             )

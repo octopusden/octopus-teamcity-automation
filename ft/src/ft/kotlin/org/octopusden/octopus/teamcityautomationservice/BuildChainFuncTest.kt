@@ -368,10 +368,6 @@ class BuildChainFuncTest {
                 ),
                 state,
             )
-            Assertions.assertEquals(
-                emptyList<OlderChainDTO>(),
-                server.service.getBuildChainState(componentIdOf("ee-component"), "1.0", "ee-component").olderChains,
-            )
         } finally {
             server.client.deleteProject(sibling)
         }
@@ -416,7 +412,7 @@ class BuildChainFuncTest {
 
         Assertions.assertEquals(
             BuildChainStateDTO(projectId, BuildChainState.ABSENT),
-            server.service.getBuildChainState(request.componentId, "1.0", "ee-component"),
+            server.service.getBuildChainState(request.componentId, "1.0", "ee-component", PARENT_PROJECT),
         )
         server.service.createBuildChain(request)
 
@@ -427,7 +423,7 @@ class BuildChainFuncTest {
                 PARENT_PROJECT,
                 BuildChainMarkerDTO(request.componentId, "1.0", PARENT_PROJECT, "test@1"),
             ),
-            server.service.getBuildChainState(request.componentId, "1.0", "ee-component"),
+            server.service.getBuildChainState(request.componentId, "1.0", "ee-component", PARENT_PROJECT),
         )
     }
 
@@ -448,7 +444,7 @@ class BuildChainFuncTest {
             server.client.setParameter(ConfigurationType.PROJECT, olderChain, "COMPONENT_NAME", "ee-component")
             server.client.setParameter(ConfigurationType.PROJECT, olderChain, "PROJECT_VERSION", "1.0")
 
-            val state = server.service.getBuildChainState(componentIdOf("ee-component"), "1.0", "ee-component")
+            val state = server.service.getBuildChainState(componentIdOf("ee-component"), "1.0", "ee-component", PARENT_PROJECT)
 
             Assertions.assertEquals(
                 BuildChainStateDTO(
@@ -478,7 +474,7 @@ class BuildChainFuncTest {
             ),
         )
 
-        val state = server.service.getBuildChainState(componentIdOf("ee-component"), "1.0", "ee-component")
+        val state = server.service.getBuildChainState(componentIdOf("ee-component"), "1.0", "ee-component", PARENT_PROJECT)
 
         Assertions.assertEquals(BuildChainStateDTO(projectId, BuildChainState.INCOMPLETE, PARENT_PROJECT), state)
     }

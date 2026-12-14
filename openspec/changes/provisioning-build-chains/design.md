@@ -75,7 +75,7 @@ A failure halfway still answers `502 PARTIALLY_CREATED`; the project stays `inco
 
 ### 4. State read
 
-`GET /rest/api/1/build-chains/{componentId}/{minorVersion}?component=<name>[&parentProjectId=<id>]` answers:
+`GET /rest/api/1/build-chains/{componentId}/{minorVersion}?component=<name>&parentProjectId=<id>` answers:
 
 ```json
 { "projectId": "C_..._1_2", "state": "ABSENT | INCOMPLETE | COMPLETE",
@@ -85,8 +85,8 @@ A failure halfway still answers `502 PARTIALLY_CREATED`; the project stays `inco
 ```
 
 `parentProjectId` is the project's actual parent, so a moved project shows. `olderChains` is filled
-only when the state is `ABSENT`. The `component` query parameter is needed for the older-chain search. With the optional `parentProjectId`
-(letters, digits and `_`) it also lists a sibling named just `<component>` under that parent, by the same rule as the create.
+only when the state is `ABSENT`. The `component` query parameter is needed for the older-chain search. The required `parentProjectId`
+(letters, digits and `_`; a missing one is answered `400`) also lists a sibling named just `<component>` under that parent, by the same rule as the create.
 
 ### 5. Authentication and allow-lists
 

@@ -12,6 +12,6 @@ interface BuildChainService {
         componentId: UUID,
         minorVersion: String,
         component: String,
-        parentProjectId: String? = null,
+        parentProjectId: String,
     ): BuildChainStateDTO
 }

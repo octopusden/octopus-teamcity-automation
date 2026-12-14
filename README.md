@@ -137,7 +137,7 @@ finished, so a chain created by the service can be recognised by them, and a hal
 a finished one. Only the project's own values count, not ones inherited from a parent. Project admins can
 still edit the parameters, so this is less exposed than the description was, but not tamper-proof.
 
-`GET /rest/api/1/build-chains/{componentId}/{minorVersion}?component=<name>[&parentProjectId=<id>]` reports what TeamCity
+`GET /rest/api/1/build-chains/{componentId}/{minorVersion}?component=<name>&parentProjectId=<id>` reports what TeamCity
 holds for a chain without changing anything:
 
 ```json
@@ -164,7 +164,7 @@ whose own parameters name the same `component` and `minorVersion`, each with its
 
 A client reads a `state` or a `reason` it does not know, sent by a newer server, as `UNKNOWN`.
 
-The optional query parameter `parentProjectId` (letters, digits and `_`, otherwise `400`) adds to
+The query parameter `parentProjectId` is required (letters, digits and `_`, otherwise `400`) and adds to
 `olderChains`, for `ABSENT`, a project under that parent named just `<component>` that would block a create:
 its own `PROJECT_VERSION` is missing, is not a valid minor version, or equals `minorVersion`.
 

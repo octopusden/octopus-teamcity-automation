@@ -18,6 +18,6 @@ interface TeamcityAutomationServiceClient {
         @Param("componentId") componentId: UUID,
         @Param("minorVersion") minorVersion: String,
         @Param("component") component: String,
-        @Param("parentProjectId") parentProjectId: String? = null,
+        @Param("parentProjectId") parentProjectId: String,
     ): BuildChainStateDTO
 }

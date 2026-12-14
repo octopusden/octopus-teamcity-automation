@@ -60,6 +60,7 @@ internal fun projectName(
 internal fun CreateBuildChainRequest.toBuildChainRequest(): BuildChainRequest {
     requireValidMinorVersion(minorVersion)
     requireLocatorSafe("component", component)
+    requireValidProjectId("parentProjectId", parentProjectId)
     return try {
         BuildChainRequest(
             parentProjectId,

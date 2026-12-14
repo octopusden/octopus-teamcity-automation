@@ -1,5 +1,7 @@
 package org.octopusden.octopus.teamcityautomationservice.client
 
+import com.fasterxml.jackson.databind.DeserializationFeature
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.sun.net.httpserver.HttpServer
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -57,7 +59,7 @@ class ClassicTeamcityAutomationServiceClientTest {
         start()
     }
 
-    private val client = ClassicTeamcityAutomationServiceClient(
+    private val provider =
         object : TeamcityAutomationServiceClientParametersProvider {
             override fun getApiUrl() = "http://localhost:${server.address.port}"
 
@@ -66,8 +68,9 @@ class ClassicTeamcityAutomationServiceClientTest {
             override fun getReadTimeoutInMillis() = 5_000
 
             override fun getBearerToken() = "token-${++tokenCalls}"
-        },
-    )
+        }
+
+    private val client = ClassicTeamcityAutomationServiceClient(provider)
 
     @AfterEach
     fun stop() = server.stop(0)
@@ -102,7 +105,7 @@ class ClassicTeamcityAutomationServiceClientTest {
 
         status = 200
         responseBody = """{"projectId":"C_1_0","state":"ABSENT","parentProjectId":null,"marker":null,"olderChains":[]}"""
-        client.getBuildChainState(COMPONENT_ID, "1.0", "component")
+        client.getBuildChainState(COMPONENT_ID, "1.0", "component", "Parent")
         assertEquals("Bearer token-2", receivedAuthorization)
         assertEquals(2, tokenCalls)
     }
@@ -113,7 +116,7 @@ class ClassicTeamcityAutomationServiceClientTest {
         responseBody = """{"projectId":"C_1_0","state":"COMPLETE","parentProjectId":"Parent","marker":{"componentId":"$COMPONENT_ID",""" +
             """"minorVersion":"1.0","parentProjectId":"Parent","provisioningConfiguration":"test@1"},"olderChains":[],"unknown":1}"""
 
-        val state = client.getBuildChainState(COMPONENT_ID, "1.0", "component")
+        val state = client.getBuildChainState(COMPONENT_ID, "1.0", "component", "Parent")
 
         assertEquals(
             BuildChainStateDTO(
@@ -125,7 +128,7 @@ class ClassicTeamcityAutomationServiceClientTest {
             state,
         )
         assertEquals("GET", receivedMethod)
-        assertEquals("/rest/api/1/build-chains/$COMPONENT_ID/1.0?component=component", receivedUri)
+        assertEquals("/rest/api/1/build-chains/$COMPONENT_ID/1.0?component=component&parentProjectId=Parent", receivedUri)
     }
 
     @Test
@@ -133,9 +136,29 @@ class ClassicTeamcityAutomationServiceClientTest {
         status = 200
         responseBody = """{"projectId":"C_1_0","state":"SOMETHING_NEW","parentProjectId":"Parent","marker":null,"olderChains":[]}"""
 
-        val state = client.getBuildChainState(COMPONENT_ID, "1.0", "component")
+        val state = client.getBuildChainState(COMPONENT_ID, "1.0", "component", "Parent")
 
         assertEquals(BuildChainStateDTO("C_1_0", BuildChainState.UNKNOWN, "Parent"), state)
+    }
+
+    @Test
+    fun readsAnUnknownStateAsUnknownWithTheCallersOwnMapper() {
+        val own = ClassicTeamcityAutomationServiceClient(provider, jacksonObjectMapper())
+        status = 200
+        responseBody = """{"projectId":"C_1_0","state":"SOMETHING_NEW","parentProjectId":"Parent","marker":null,"olderChains":[]}"""
+
+        val state = own.getBuildChainState(COMPONENT_ID, "1.0", "component", "Parent")
+
+        assertEquals(BuildChainState.UNKNOWN, state.state)
+    }
+
+    @Test
+    fun doesNotChangeTheCallersMapper() {
+        val mapper = jacksonObjectMapper()
+
+        ClassicTeamcityAutomationServiceClient(provider, mapper)
+
+        assertFalse(mapper.isEnabled(DeserializationFeature.READ_UNKNOWN_ENUM_VALUES_USING_DEFAULT_VALUE))
     }
 
     @Test
@@ -144,17 +167,17 @@ class ClassicTeamcityAutomationServiceClientTest {
         responseBody = """{"projectId":"C_1_0","state":"ABSENT","parentProjectId":null,"marker":null,""" +
             """"olderChains":[{"projectId":"Old_1","parentProjectId":"Old_Parent"}]}"""
 
-        val state = client.getBuildChainState(COMPONENT_ID, "1.0", "my component")
+        val state = client.getBuildChainState(COMPONENT_ID, "1.0", "my component", "Parent")
 
         assertEquals(
             BuildChainStateDTO("C_1_0", BuildChainState.ABSENT, olderChains = listOf(OlderChainDTO("Old_1", "Old_Parent"))),
             state,
         )
-        assertEquals("/rest/api/1/build-chains/$COMPONENT_ID/1.0?component=my+component", receivedUri)
+        assertEquals("/rest/api/1/build-chains/$COMPONENT_ID/1.0?component=my+component&parentProjectId=Parent", receivedUri)
     }
 
     @Test
-    fun sendsTheParentProjectIdOfTheStateReadWhenGiven() {
+    fun sendsTheParentProjectIdOfTheStateRead() {
         status = 200
         responseBody = """{"projectId":"C_1_0","state":"ABSENT","parentProjectId":null,"marker":null,"olderChains":[]}"""
 
@@ -168,7 +191,7 @@ class ClassicTeamcityAutomationServiceClientTest {
         status = 400
         responseBody = """{"errorCode":"VALIDATION","errorMessage":"message"}"""
 
-        val e = assertThrows(ValidationException::class.java) { client.getBuildChainState(COMPONENT_ID, "1_0", "component") }
+        val e = assertThrows(ValidationException::class.java) { client.getBuildChainState(COMPONENT_ID, "1_0", "component", "Parent") }
 
         assertEquals("message", e.message)
     }

@@ -119,7 +119,7 @@ existing project.
 #### Scenario: Sibling named after the component
 
 - **WHEN** nothing is at the fixed id and a project under the parent is named just `component` with no own
-  `PROJECT_VERSION`, an unusable one such as `1.0.x`, or `minorVersion`
+  `PROJECT_VERSION`, an unusable one such as `%PROJECT_VERSION_REF%`, or `minorVersion`
 - **THEN** the service answers `409` with code `ALREADY_EXISTS`, reason `OLDER_CHAIN`, and its id, and
   nothing is created
 
@@ -130,10 +130,11 @@ existing project.
 
 ### Requirement: The state of a chain can be read
 
-`GET /rest/api/1/build-chains/{componentId}/{minorVersion}?component=<name>` SHALL answer, without
+`GET /rest/api/1/build-chains/{componentId}/{minorVersion}?component=<name>&parentProjectId=<id>` SHALL answer, without
 changing anything, the fixed project id, a `state` of `ABSENT`, `INCOMPLETE` or `COMPLETE`, and, when a
 project exists, its actual parent and its marker. When the state is `ABSENT` it SHALL list the
-older chains found, with their parents.
+older chains found, with their parents. `parentProjectId` SHALL be required: without it a chain named after the
+component under that parent could not be found.
 
 #### Scenario: Nothing created yet
 
@@ -147,9 +148,14 @@ older chains found, with their parents.
 
 #### Scenario: Sibling named after the component
 
-- **WHEN** the state is `ABSENT` and the optional `parentProjectId` is given and a project under it is named
-  just `component` and would block a create
-- **THEN** `olderChains` lists it, once; without `parentProjectId` it is not looked for
+- **WHEN** the state is `ABSENT` and a project under `parentProjectId` is named just `component` and would
+  block a create
+- **THEN** `olderChains` lists it, once
+
+#### Scenario: Missing parent project id
+
+- **WHEN** the query has no `parentProjectId`
+- **THEN** the answer is `400` with code `VALIDATION`
 
 #### Scenario: Invalid parent project id
 

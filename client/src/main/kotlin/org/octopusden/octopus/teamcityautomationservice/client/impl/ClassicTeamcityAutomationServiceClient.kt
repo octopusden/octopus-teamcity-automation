@@ -27,7 +27,8 @@ class ClassicTeamcityAutomationServiceClient(
     private val client =
         createClient(
             apiParametersProvider.getApiUrl(),
-            mapper,
+            // A copy: the caller's mapper is not changed.
+            mapper.copy().configure(DeserializationFeature.READ_UNKNOWN_ENUM_VALUES_USING_DEFAULT_VALUE, true),
             apiParametersProvider.getConnectTimeoutInMillis(),
             apiParametersProvider.getReadTimeoutInMillis(),
             apiParametersProvider::getBearerToken,
@@ -44,7 +45,7 @@ class ClassicTeamcityAutomationServiceClient(
         componentId: UUID,
         minorVersion: String,
         component: String,
-        parentProjectId: String?,
+        parentProjectId: String,
     ): BuildChainStateDTO = client.getBuildChainState(componentId, minorVersion, component, parentProjectId)
 
     companion object {

@@ -7,7 +7,6 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import org.mockito.kotlin.any
-import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.never
@@ -219,7 +218,7 @@ class BuildChainControllerTest {
 
     @Test
     fun answersTheStateOfAChain() {
-        whenever(buildChainService.getBuildChainState(COMPONENT_ID, "1.0", "component")) doReturn
+        whenever(buildChainService.getBuildChainState(COMPONENT_ID, "1.0", "component", "Parent")) doReturn
             BuildChainStateDTO(
                 "C_1_0",
                 BuildChainState.COMPLETE,
@@ -227,7 +226,7 @@ class BuildChainControllerTest {
                 BuildChainMarkerDTO(COMPONENT_ID, "1.0", "Parent", "test@1"),
             )
 
-        getState(COMPONENT_ID.toString(), "1.0", "component").andExpect {
+        getState(COMPONENT_ID.toString(), "1.0", "component", "Parent").andExpect {
             status { isOk() }
             jsonPath("$.projectId") { value("C_1_0") }
             jsonPath("$.state") { value("COMPLETE") }
@@ -242,10 +241,10 @@ class BuildChainControllerTest {
 
     @Test
     fun answersTheOlderChainsOfAnAbsentChain() {
-        whenever(buildChainService.getBuildChainState(COMPONENT_ID, "1.0", "component")) doReturn
+        whenever(buildChainService.getBuildChainState(COMPONENT_ID, "1.0", "component", "Parent")) doReturn
             BuildChainStateDTO("C_1_0", BuildChainState.ABSENT, olderChains = listOf(OlderChainDTO("Old_1", "Old_Parent")))
 
-        getState(COMPONENT_ID.toString(), "1.0", "component").andExpect {
+        getState(COMPONENT_ID.toString(), "1.0", "component", "Parent").andExpect {
             status { isOk() }
             jsonPath("$.state") { value("ABSENT") }
             jsonPath("$.olderChains[0].projectId") { value("Old_1") }
@@ -254,14 +253,12 @@ class BuildChainControllerTest {
     }
 
     @Test
-    fun passesTheOptionalParentProjectIdOfTheStateRead() {
-        whenever(buildChainService.getBuildChainState(COMPONENT_ID, "1.0", "component", "Parent")) doReturn
-            BuildChainStateDTO("C_1_0", BuildChainState.ABSENT, olderChains = listOf(OlderChainDTO("Old_1", "Parent")))
-
-        getState(COMPONENT_ID.toString(), "1.0", "component&parentProjectId=Parent").andExpect {
-            status { isOk() }
-            jsonPath("$.olderChains[0].projectId") { value("Old_1") }
+    fun rejectsStateReadWithoutParentProjectId() {
+        mockMvc.get("/rest/api/1/build-chains/$COMPONENT_ID/1.0?component=component") { with(provisionerJwt()) }.andExpect {
+            status { isBadRequest() }
+            jsonPath("$.errorCode") { value("VALIDATION") }
         }
+        verifyNoInteractions(buildChainService)
     }
 
     @Test
@@ -275,7 +272,7 @@ class BuildChainControllerTest {
 
     @Test
     fun rejectsStateReadOfMalformedComponentIdWithoutEchoingIt() {
-        getState("not-a-uuid-secret", "1.0", "component").andExpect {
+        getState("not-a-uuid-secret", "1.0", "component", "Parent").andExpect {
             status { isBadRequest() }
             jsonPath("$.errorCode") { value("VALIDATION") }
             jsonPath("$.errorMessage") { value("componentId: of the wrong type") }
@@ -286,10 +283,10 @@ class BuildChainControllerTest {
 
     @Test
     fun rejectsStateReadOfBadMinorVersion() {
-        whenever(buildChainService.getBuildChainState(any(), any(), any(), anyOrNull())) doThrow
+        whenever(buildChainService.getBuildChainState(any(), any(), any(), any())) doThrow
             ValidationException("minorVersion: must contain only letters, digits and '.'")
 
-        getState(COMPONENT_ID.toString(), "1_0", "component").andExpect {
+        getState(COMPONENT_ID.toString(), "1_0", "component", "Parent").andExpect {
             status { isBadRequest() }
             jsonPath("$.errorCode") { value("VALIDATION") }
             jsonPath("$.errorMessage") { value(containsString("minorVersion")) }
@@ -300,7 +297,11 @@ class BuildChainControllerTest {
         componentId: String,
         minorVersion: String,
         component: String,
-    ): ResultActionsDsl = mockMvc.get("/rest/api/1/build-chains/$componentId/$minorVersion?component=$component") { with(provisionerJwt()) }
+        parentProjectId: String,
+    ): ResultActionsDsl =
+        mockMvc.get("/rest/api/1/build-chains/$componentId/$minorVersion?component=$component&parentProjectId=$parentProjectId") {
+            with(provisionerJwt())
+        }
 
     private fun post(body: String): ResultActionsDsl =
         mockMvc.post("/rest/api/1/build-chains") {

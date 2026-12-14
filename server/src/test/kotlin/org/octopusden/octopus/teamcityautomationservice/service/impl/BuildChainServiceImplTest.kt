@@ -205,6 +205,15 @@ class BuildChainServiceImplTest {
         verifyNoInteractions(teamcityClient, creator)
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = ["", "Parent,x", "Parent-1", "Parent 1"])
+    fun rejectsParentProjectIdThatIsNotAProjectIdBeforeCallingAnything(parentProjectId: String) {
+        val e = assertThrows<ValidationException> { service.createBuildChain(REQUEST.copy(parentProjectId = parentProjectId)) }
+
+        assertEquals("parentProjectId: must contain only letters, digits and '_'", e.message)
+        verifyNoInteractions(teamcityClient, creator)
+    }
+
     @Test
     fun acceptsComponentNameWithDashUnderscoreDotAndSpace() {
         givenParent()
@@ -744,7 +753,7 @@ class BuildChainServiceImplTest {
     fun readsAbsentWithoutOlderChains() {
         givenNothingAtTheFixedId()
 
-        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
+        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT, PARENT)
 
         assertEquals(BuildChainStateDTO(FIXED_PROJECT_ID, BuildChainState.ABSENT), state)
         assertOnlyRead()
@@ -759,7 +768,7 @@ class BuildChainServiceImplTest {
             olderChain("Inherited_Name", nameInherited = true),
         )
 
-        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
+        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT, PARENT)
 
         assertEquals(BuildChainState.ABSENT, state.state)
         assertEquals(listOf(OlderChainDTO("Old_1", "Parent_1"), OlderChainDTO("Old_2", "Parent_2")), state.olderChains)
@@ -767,7 +776,7 @@ class BuildChainServiceImplTest {
     }
 
     @Test
-    fun readsAbsentListingASiblingNamedAfterTheComponentWhenTheParentIsGiven() {
+    fun readsAbsentListingASiblingNamedAfterTheComponent() {
         givenNothingAtTheFixedId()
         givenSiblingFinds(sibling("Old_Sibling", version = null))
 
@@ -788,17 +797,6 @@ class BuildChainServiceImplTest {
         assertEquals(listOf(OlderChainDTO("Old_Sibling", PARENT)), state.olderChains)
     }
 
-    @Test
-    fun readsAbsentWithoutLookingForASiblingWhenNoParentIsGiven() {
-        givenNothingAtTheFixedId()
-
-        service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
-
-        val locator = argumentCaptor<ProjectLocator>()
-        verify(teamcityClient, times(2)).getProjectsWithLocatorAndFields(locator.capture(), any())
-        assertTrue(locator.allValues.all { it.name == null })
-    }
-
     @ParameterizedTest
     @ValueSource(strings = ["", "Parent-1", "Parent 1", "Parent.1", "Pärent"])
     fun rejectsAParentProjectIdThatIsNotAProjectIdBeforeCallingAnything(parentProjectId: String) {
@@ -813,8 +811,9 @@ class BuildChainServiceImplTest {
         whenever(teamcityClient.getProjectsWithLocatorAndFields(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID), any())) doReturn
             TeamcityProjects(projects = emptyList())
         givenSearchFinds()
+        givenSiblingFinds()
 
-        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
+        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT, PARENT)
 
         assertEquals(BuildChainStateDTO(FIXED_PROJECT_ID, BuildChainState.ABSENT), state)
     }
@@ -823,7 +822,7 @@ class BuildChainServiceImplTest {
     fun readsIncompleteWithoutAMarkerWhenTheProjectHasNoParameters() {
         givenProjectAtTheFixedId(PARENT)
 
-        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
+        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT, PARENT)
 
         assertEquals(BuildChainStateDTO(FIXED_PROJECT_ID, BuildChainState.INCOMPLETE, PARENT), state)
         assertOnlyRead()
@@ -863,7 +862,7 @@ class BuildChainServiceImplTest {
     fun readsIncompleteWithTheMarkerWhenTheStateIsNotComplete(state: String?) {
         givenProjectAtTheFixedId(PARENT, *markerParameters(state = state))
 
-        val result = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
+        val result = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT, PARENT)
 
         assertEquals(BuildChainState.INCOMPLETE, result.state)
         assertEquals(PARENT, result.parentProjectId)
@@ -876,7 +875,7 @@ class BuildChainServiceImplTest {
     fun readsIncompleteWhenTheCompleteStateIsOnlyInherited() {
         givenProjectAtTheFixedId(PARENT, *markerParameters(inherited = STATE))
 
-        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
+        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT, PARENT)
 
         assertEquals(BuildChainState.INCOMPLETE, state.state)
         assertEquals(BuildChainMarkerDTO(COMPONENT_ID, "1.0", PARENT, "test@1"), state.marker)
@@ -886,7 +885,7 @@ class BuildChainServiceImplTest {
     fun readsCompleteWithTheMarkerMapped() {
         givenProjectAtTheFixedId(PARENT, *markerParameters())
 
-        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
+        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT, PARENT)
 
         assertEquals(
             BuildChainStateDTO(
@@ -906,7 +905,7 @@ class BuildChainServiceImplTest {
     fun readsTheActualParentOfAMovedProject() {
         givenProjectAtTheFixedId("Moved_To", *markerParameters())
 
-        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
+        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT, PARENT)
 
         assertEquals("Moved_To", state.parentProjectId)
         assertEquals(PARENT, state.marker!!.parentProjectId)
@@ -914,14 +913,14 @@ class BuildChainServiceImplTest {
 
     @Test
     fun rejectsComponentWithLocatorCharactersWhenReadingBeforeCallingAnything() {
-        assertThrows<ValidationException> { service.getBuildChainState(COMPONENT_ID, "1.0", "billing,x") }
+        assertThrows<ValidationException> { service.getBuildChainState(COMPONENT_ID, "1.0", "billing,x", PARENT) }
 
         verifyNoInteractions(teamcityClient, creator)
     }
 
     @Test
     fun rejectsMinorVersionThatCannotMapOneToOneWhenReadingBeforeCallingAnything() {
-        assertThrows<ValidationException> { service.getBuildChainState(COMPONENT_ID, "1_0", COMPONENT) }
+        assertThrows<ValidationException> { service.getBuildChainState(COMPONENT_ID, "1_0", COMPONENT, PARENT) }
 
         verifyNoInteractions(teamcityClient, creator)
     }
@@ -931,7 +930,7 @@ class BuildChainServiceImplTest {
         whenever(teamcityClient.getProjectsWithLocatorAndFields(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID), any())) doThrow
             feignException(403)
 
-        val e = assertThrows<ForbiddenException> { service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT) }
+        val e = assertThrows<ForbiddenException> { service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT, PARENT) }
 
         assertEquals("The service's TeamCity account has no permission for this operation", e.message)
     }
@@ -941,7 +940,7 @@ class BuildChainServiceImplTest {
         whenever(teamcityClient.getProjectsWithLocatorAndFields(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID), any())) doThrow
             feignException(500)
 
-        val e = assertThrows<UpstreamException> { service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT) }
+        val e = assertThrows<UpstreamException> { service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT, PARENT) }
 
         assertEquals("TeamCity answered HTTP 500", e.message)
     }
@@ -950,6 +949,7 @@ class BuildChainServiceImplTest {
         whenever(teamcityClient.getProjectsWithLocatorAndFields(ProjectLocatorMatcher.withId(FIXED_PROJECT_ID), any())) doThrow
             feignException(404)
         givenSearchFinds()
+        givenSiblingFinds()
     }
 
     private fun givenProjectAtTheFixedId(
@@ -987,7 +987,7 @@ class BuildChainServiceImplTest {
         .toTypedArray()
 
     private fun assertIncompleteWithoutMarker() {
-        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT)
+        val state = service.getBuildChainState(COMPONENT_ID, "1.0", COMPONENT, PARENT)
 
         assertEquals(BuildChainState.INCOMPLETE, state.state)
         assertNull(state.marker)

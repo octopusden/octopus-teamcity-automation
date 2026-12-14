@@ -112,12 +112,12 @@ class BuildChainSecurityTest {
 
     @Test
     fun stateWithThePermissionReachesTheService() {
-        whenever(buildChainService.getBuildChainState(COMPONENT_ID, "1.0", "component")) doReturn
+        whenever(buildChainService.getBuildChainState(COMPONENT_ID, "1.0", "component", "Parent")) doReturn
             BuildChainStateDTO("C_1_0", BuildChainState.ABSENT)
 
         state(provisionerJwt()).andExpect { status { isOk() } }
 
-        verify(buildChainService).getBuildChainState(COMPONENT_ID, "1.0", "component")
+        verify(buildChainService).getBuildChainState(COMPONENT_ID, "1.0", "component", "Parent")
     }
 
     private fun create(token: RequestPostProcessor?): ResultActionsDsl =
@@ -128,7 +128,7 @@ class BuildChainSecurityTest {
         }
 
     private fun state(token: RequestPostProcessor?): ResultActionsDsl =
-        mockMvc.get("/rest/api/1/build-chains/$COMPONENT_ID/1.0?component=component") {
+        mockMvc.get("/rest/api/1/build-chains/$COMPONENT_ID/1.0?component=component&parentProjectId=Parent") {
             token?.let { with(it) }
         }
 
