@@ -4,3 +4,9 @@ teamcity:
   password: test-password
 components-registry:
   url: http://registry.test:4567
+
+# Stub auth-server URL so the JWT decoder is built at context start. AuthServerClient is mocked in every test
+# that starts the application, so nothing calls it; MockMvc's jwt() post-processor bypasses the decoder.
+auth-server:
+  url: http://localhost:0
+  realm: test

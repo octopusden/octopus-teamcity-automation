@@ -5,8 +5,8 @@ enum class TeamcityAutomationServiceErrorCode(
 ) {
     OTHER("Internal server error"),
     VALIDATION("Invalid request"),
-    UNAUTHORIZED("TeamCity rejected the credentials"),
-    FORBIDDEN("TeamCity denied access"),
+    UNAUTHORIZED("Unauthorized"),
+    FORBIDDEN("Forbidden"),
     NOT_FOUND("Not found"),
     ALREADY_EXISTS("Already exists"),
     UNSUPPORTED_COMPONENT("Unsupported component"),

@@ -1,5 +1,6 @@
 package org.octopusden.octopus.teamcityautomationservice.client.common.exception
 
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.ConflictReason
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.TeamcityAutomationServiceErrorCode
 
 abstract class TeamcityAutomationServiceException(
@@ -32,6 +33,7 @@ class NotFoundException(
 class AlreadyExistsException(
     message: String,
     val projectId: String,
+    val reason: ConflictReason? = null,
 ) : TeamcityAutomationServiceException(message, TeamcityAutomationServiceErrorCode.ALREADY_EXISTS)
 
 /** The component's build system or VCS roots cannot be turned into a chain; nothing was created. */

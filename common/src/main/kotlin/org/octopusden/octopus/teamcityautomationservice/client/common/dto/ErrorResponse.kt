@@ -9,4 +9,5 @@ data class ErrorResponse(
     val errorMessage: String,
     val projectId: String? = null,
     val buildTypeIds: List<String>? = null,
+    val reason: ConflictReason? = null,
 )

@@ -6,6 +6,7 @@ import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import feign.Feign
 import feign.Logger
 import feign.Request
+import feign.RequestInterceptor
 import feign.Retryer
 import feign.httpclient.ApacheHttpClient
 import feign.jackson.JacksonDecoder
@@ -14,7 +15,9 @@ import feign.slf4j.Slf4jLogger
 import org.octopusden.octopus.teamcityautomationservice.client.TeamcityAutomationServiceClient
 import org.octopusden.octopus.teamcityautomationservice.client.TeamcityAutomationServiceErrorDecoder
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainDTO
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainStateDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.CreateBuildChainRequest
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 class ClassicTeamcityAutomationServiceClient(
@@ -24,9 +27,11 @@ class ClassicTeamcityAutomationServiceClient(
     private val client =
         createClient(
             apiParametersProvider.getApiUrl(),
-            mapper,
+            // A copy: the caller's mapper is not changed.
+            mapper.copy().configure(DeserializationFeature.READ_UNKNOWN_ENUM_VALUES_USING_DEFAULT_VALUE, true),
             apiParametersProvider.getConnectTimeoutInMillis(),
             apiParametersProvider.getReadTimeoutInMillis(),
+            apiParametersProvider::getBearerToken,
         )
 
     constructor(apiParametersProvider: TeamcityAutomationServiceClientParametersProvider) : this(
@@ -36,10 +41,18 @@ class ClassicTeamcityAutomationServiceClient(
 
     override fun createBuildChain(request: CreateBuildChainRequest): BuildChainDTO = client.createBuildChain(request)
 
+    override fun getBuildChainState(
+        componentId: UUID,
+        minorVersion: String,
+        component: String,
+        parentProjectId: String,
+    ): BuildChainStateDTO = client.getBuildChainState(componentId, minorVersion, component, parentProjectId)
+
     companion object {
         private fun getMapper(): ObjectMapper =
             with(jacksonObjectMapper()) {
                 configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+                configure(DeserializationFeature.READ_UNKNOWN_ENUM_VALUES_USING_DEFAULT_VALUE, true)
             }
 
         private fun createClient(
@@ -47,6 +60,7 @@ class ClassicTeamcityAutomationServiceClient(
             objectMapper: ObjectMapper,
             connectTimeoutInMillis: Int,
             readTimeoutInMillis: Int,
+            bearerToken: () -> String,
         ): TeamcityAutomationServiceClient =
             Feign
                 .builder()
@@ -65,8 +79,9 @@ class ClassicTeamcityAutomationServiceClient(
                 // Creating a chain is not idempotent: a retry after a timeout would answer 409.
                 .retryer(Retryer.NEVER_RETRY)
                 .logger(Slf4jLogger(TeamcityAutomationServiceClient::class.java))
-                // FULL, like the other octopus Feign clients: the request carries no credential.
-                .logLevel(Logger.Level.FULL)
+                .requestInterceptor(RequestInterceptor { it.header("Authorization", "Bearer ${bearerToken()}") })
+                // BASIC: FULL would log the Authorization header, and with it the token.
+                .logLevel(Logger.Level.BASIC)
                 .target(TeamcityAutomationServiceClient::class.java, apiUrl)
     }
 }
