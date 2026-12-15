@@ -58,7 +58,7 @@ octopusQuality {
     }
     // Coverage only: :core and :cli are tested against TeamCity servers in Docker or OKD, and ft
     // is run on its own.
-    excludeProjects("ft", "core", "cli")
+    excludeProjects(":ft", ":core", ":cli")
 }
 
 val cliProjects = listOf(project(":core"), project(":cli"))
