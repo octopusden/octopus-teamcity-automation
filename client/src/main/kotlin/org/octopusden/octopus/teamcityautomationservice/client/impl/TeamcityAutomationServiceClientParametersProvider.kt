@@ -9,5 +9,8 @@ interface TeamcityAutomationServiceClientParametersProvider {
     fun getReadTimeoutInMillis(): Int
 
     /** Called on every request, so a caller can return a refreshed token. */
-    fun getBearerToken(): String
+    fun getBearerToken(): String? = null
+
+    /** `user:password`. Called on every request, and used only when the bearer token is null or blank. */
+    fun getBasicCredentials(): String? = null
 }

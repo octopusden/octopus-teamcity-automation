@@ -182,8 +182,10 @@ The health endpoints stay anonymous.
 still checked, so `ROLE_ANONYMOUS` must be mapped to `CREATE_BUILD_CHAINS` (the dev and ft configs do).
 It is for dev and ft only and must never be set in production.
 
-The `client` module's `TeamcityAutomationServiceClientParametersProvider.getBearerToken()` supplies the
-token; it is called on every request, so it can return a refreshed one.
+The `client` module's `TeamcityAutomationServiceClientParametersProvider` supplies the credentials, and both
+getters are called on every request, so they can return refreshed values. `getBearerToken()` is sent as
+`Bearer <token>`; when it is null or blank, `getBasicCredentials()` (`user:password`) is sent as HTTP Basic.
+With neither, the client throws `IllegalArgumentException` before the request is sent.
 
 Errors carry `errorCode` and `errorMessage`:
 

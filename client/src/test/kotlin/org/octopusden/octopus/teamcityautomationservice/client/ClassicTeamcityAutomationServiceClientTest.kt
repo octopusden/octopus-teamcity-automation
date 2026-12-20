@@ -44,9 +44,11 @@ class ClassicTeamcityAutomationServiceClientTest {
     private var receivedUri = ""
     private var receivedAuthorization = ""
     private var tokenCalls = 0
+    private var requests = 0
 
     private val server = HttpServer.create(InetSocketAddress("localhost", 0), 0).apply {
         createContext("/rest/api/1/build-chains") { exchange ->
+            requests++
             receivedMethod = exchange.requestMethod
             receivedUri = exchange.requestURI.toString()
             receivedAuthorization = exchange.requestHeaders.getFirst("Authorization").orEmpty()
@@ -71,6 +73,15 @@ class ClassicTeamcityAutomationServiceClientTest {
         }
 
     private val client = ClassicTeamcityAutomationServiceClient(provider)
+
+    private fun providerWith(
+        token: String?,
+        credentials: String?,
+    ) = object : TeamcityAutomationServiceClientParametersProvider by provider {
+        override fun getBearerToken() = token
+
+        override fun getBasicCredentials() = credentials
+    }
 
     @AfterEach
     fun stop() = server.stop(0)
@@ -108,6 +119,27 @@ class ClassicTeamcityAutomationServiceClientTest {
         client.getBuildChainState(COMPONENT_ID, "1.0", "component", "Parent")
         assertEquals("Bearer token-2", receivedAuthorization)
         assertEquals(2, tokenCalls)
+    }
+
+    @Test
+    fun sendsBasicCredentialsWhenThereIsNoToken() {
+        status = 200
+        responseBody = """{"projectId":"C_1_0","state":"ABSENT","parentProjectId":null,"marker":null,"olderChains":[]}"""
+        val basic = ClassicTeamcityAutomationServiceClient(providerWith(token = null, credentials = "user:pass"))
+
+        basic.getBuildChainState(COMPONENT_ID, "1.0", "component", "Parent")
+
+        assertEquals("Basic dXNlcjpwYXNz", receivedAuthorization)
+    }
+
+    @Test
+    fun failsWithoutSendingARequestWhenThereIsNoTokenAndNoCredentials() {
+        val none = ClassicTeamcityAutomationServiceClient(providerWith(token = null, credentials = null))
+
+        val e = assertThrows(IllegalArgumentException::class.java) { none.createBuildChain(REQUEST) }
+
+        assertEquals("Bearer token or basic credentials must be provided", e.message)
+        assertEquals(0, requests)
     }
 
     @Test
