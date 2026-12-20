@@ -6,6 +6,7 @@ import com.sun.net.httpserver.HttpServer
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -130,6 +131,18 @@ class ClassicTeamcityAutomationServiceClientTest {
         basic.getBuildChainState(COMPONENT_ID, "1.0", "component", "Parent")
 
         assertEquals("Basic dXNlcjpwYXNz", receivedAuthorization)
+    }
+
+    @Test
+    fun aProviderWithoutBasicCredentialsStillSendsItsBearerToken() {
+        status = 200
+        responseBody = """{"projectId":"C_1_0","state":"ABSENT","parentProjectId":null,"marker":null,"olderChains":[]}"""
+        val legacy = LegacyJavaParametersProvider("http://localhost:${server.address.port}")
+
+        assertNull(legacy.getBasicCredentials())
+        ClassicTeamcityAutomationServiceClient(legacy).getBuildChainState(COMPONENT_ID, "1.0", "component", "Parent")
+
+        assertEquals("Bearer legacy-token", receivedAuthorization)
     }
 
     @Test
