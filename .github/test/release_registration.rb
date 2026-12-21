@@ -34,13 +34,16 @@ abort 'Cannot read the shared release workflow' unless status.success?
 jobs = YAML.safe_load(source, aliases: true).fetch('jobs')
 build = 'prepare-build-publish-release'
 tag = jobs.fetch('tag-and-release')
-register = jobs.fetch('register-release-in-log')
+registration_workflow = './.github/workflows/common-register-release.yml'
+registration_jobs = jobs.select { |_, config| config['uses'] == registration_workflow }
+abort "Expected only register-release-in-log to call #{registration_workflow}, got #{registration_jobs.keys.inspect}" unless
+  registration_jobs.keys == ['register-release-in-log']
+register = registration_jobs.fetch('register-release-in-log')
 abort 'Tagging must follow successful publication' unless jobs.key?(build) &&
   Array(tag['needs']) == [build] && tag['if'] == '${{ !inputs.dry-run }}'
 abort 'Registration must wait for successful publication and tagging and exclude dry runs' unless
   register.fetch('needs').sort == [build, 'tag-and-release'] &&
   register['if'] == 'inputs.register-release-immediately && !inputs.dry-run' &&
-  register['uses'] == './.github/workflows/common-register-release.yml' &&
   register.dig('with', 'release-version') == '${{ needs.prepare-build-publish-release.outputs.build-version }}'
 
 abort "Unexpected second registration path" if File.exist?(".github/workflows/check-and-register.yml")
