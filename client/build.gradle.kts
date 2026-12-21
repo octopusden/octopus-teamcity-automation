@@ -1,5 +1,18 @@
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+
 plugins {
     `maven-publish`
+}
+
+tasks.withType<KotlinCompile>().configureEach {
+    // A provider compiled before getBasicCredentials existed lacks that method. Real JVM default methods keep
+    // such a provider working, while DefaultImpls stay for Kotlin callers compiled against older versions.
+    compilerOptions.freeCompilerArgs.add("-Xjvm-default=all-compatibility")
+}
+
+// The module targets Java 8 while the root sets source 21, which javac rejects, so match the source for the Java test.
+tasks.named<JavaCompile>("compileTestJava") {
+    sourceCompatibility = JavaVersion.VERSION_1_8.toString()
 }
 
 dependencyManagement {

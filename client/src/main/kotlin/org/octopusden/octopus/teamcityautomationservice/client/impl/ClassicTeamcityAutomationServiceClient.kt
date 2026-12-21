@@ -6,7 +6,6 @@ import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import feign.Feign
 import feign.Logger
 import feign.Request
-import feign.RequestInterceptor
 import feign.Retryer
 import feign.httpclient.ApacheHttpClient
 import feign.jackson.JacksonDecoder
@@ -32,6 +31,7 @@ class ClassicTeamcityAutomationServiceClient(
             apiParametersProvider.getConnectTimeoutInMillis(),
             apiParametersProvider.getReadTimeoutInMillis(),
             apiParametersProvider::getBearerToken,
+            apiParametersProvider::getBasicCredentials,
         )
 
     constructor(apiParametersProvider: TeamcityAutomationServiceClientParametersProvider) : this(
@@ -60,7 +60,8 @@ class ClassicTeamcityAutomationServiceClient(
             objectMapper: ObjectMapper,
             connectTimeoutInMillis: Int,
             readTimeoutInMillis: Int,
-            bearerToken: () -> String,
+            bearerToken: () -> String?,
+            basicCredentials: () -> String?,
         ): TeamcityAutomationServiceClient =
             Feign
                 .builder()
@@ -79,7 +80,7 @@ class ClassicTeamcityAutomationServiceClient(
                 // Creating a chain is not idempotent: a retry after a timeout would answer 409.
                 .retryer(Retryer.NEVER_RETRY)
                 .logger(Slf4jLogger(TeamcityAutomationServiceClient::class.java))
-                .requestInterceptor(RequestInterceptor { it.header("Authorization", "Bearer ${bearerToken()}") })
+                .requestInterceptor(AuthorizationInterceptor(bearerToken, basicCredentials))
                 // BASIC: FULL would log the Authorization header, and with it the token.
                 .logLevel(Logger.Level.BASIC)
                 .target(TeamcityAutomationServiceClient::class.java, apiUrl)
