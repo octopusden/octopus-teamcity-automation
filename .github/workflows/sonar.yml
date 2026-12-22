@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   sonar:
-    uses: octopusden/octopus-base/.github/workflows/common-java-gradle-sonar.yml@v3.3.0
+    uses: octopusden/octopus-base/.github/workflows/common-java-gradle-sonar.yml@v3.7.0
     with:
       java-version: '21'
       quality-gate-wait: true

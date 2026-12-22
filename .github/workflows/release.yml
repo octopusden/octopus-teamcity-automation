@@ -6,7 +6,7 @@ on:
 
 jobs:
   build:
-    uses: octopusden/octopus-base/.github/workflows/common-java-gradle-release.yml@v3.3.0
+    uses: octopusden/octopus-base/.github/workflows/common-java-gradle-release.yml@v3.7.0
     permissions:
       contents: write
       packages: write
