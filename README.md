@@ -176,7 +176,7 @@ permissions by `octopus-security.roles`; by default `ROLE_TEAMCITY_AUTOMATION_PR
 `CREATE_BUILD_CHAINS`. `auth-server.url` and `auth-server.realm` come from the shared config. A missing or
 invalid token is answered with 401 `UNAUTHORIZED`, a token without the permission with 403 `FORBIDDEN`.
 A failing userinfo call (rejected token, outage, timeout) is answered with 401 too, not 500.
-The health endpoints stay anonymous.
+The health endpoints and `/actuator/prometheus` stay anonymous.
 
 `auth-server.disabled: true` lets requests in without a token, as the anonymous user; the permission is
 still checked, so `ROLE_ANONYMOUS` must be mapped to `CREATE_BUILD_CHAINS` (the dev and ft configs do).

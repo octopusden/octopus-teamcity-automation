@@ -6,6 +6,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.octopusden.cloud.commons.security.client.AuthServerClient
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.mock.mockito.MockBean
@@ -16,8 +17,14 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import java.net.InetSocketAddress
 
-/** The health groups, against a stub TeamCity whose answer the test sets. */
-@SpringBootTest
+/**
+ * The health groups, against a stub TeamCity whose answer the test sets.
+ *
+ * The repo's application.yml does not expose prometheus (deployed config does) and Spring Boot disables
+ * metrics export in tests, so both are switched on here for the scrape test.
+ */
+@SpringBootTest(properties = ["management.endpoints.web.exposure.include=health,info,prometheus"])
+@AutoConfigureObservability
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class HealthEndpointsTest {
@@ -40,6 +47,12 @@ class HealthEndpointsTest {
             status { isUnauthorized() }
             jsonPath("$.errorCode") { value("UNAUTHORIZED") }
         }
+    }
+
+    @Test
+    fun prometheusIsOpenWithoutATokenAndInfoStaysClosed() {
+        mockMvc.get("/actuator/prometheus").andExpect { status { isOk() } }
+        mockMvc.get("/actuator/info").andExpect { status { isUnauthorized() } }
     }
 
     @Test
