@@ -55,11 +55,12 @@ class WebSecurityConfig(
                     .requestMatchers(
                         "/",
                         "/error",
-                        // Only the health probes are anonymous. Other actuator endpoints (env, metrics,
-                        // heapdump, loggers, configprops) leak operational detail and must stay behind
-                        // auth even if the deployed management.endpoints.web.exposure.include broadens.
+                        // Only the health probes and the Prometheus scrape are anonymous. Other actuator endpoints
+                        // (env, metrics, heapdump, loggers, configprops) leak operational detail and must
+                        // stay behind auth even if the deployed management.endpoints.web.exposure.include broadens.
                         "/actuator/health",
                         "/actuator/health/**",
+                        "/actuator/prometheus",
                         // springdoc-openapi + swagger-ui: cover the group docs, YAML variant, web-jars
                         // (swagger-ui assets), otherwise docs render as 401 for web-jars stylesheets/JS.
                         "/v2/api-docs",
